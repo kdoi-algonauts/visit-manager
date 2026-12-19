@@ -177,11 +177,13 @@ const open=(a,b)=>'COUNTIFS('+S('J')+',1,'+S('G')+',"open",'+S('D')+',"<="&'+a+'
 const close=(a,b)=>'COUNTIFS('+S('J')+',1,'+S('G')+',"closed",'+S('D')+',"<"&'+b+','+S('E')+',">"&'+a+')';
 const slot=(a,b)=>'COUNTIFS('+S('J')+',1,'+S('G')+',"slot",'+S('F')+',$F$6,'+S('D')+','+a+','+S('E')+','+b+')';
 const capacity=(a,b)=>'SUMIFS('+S('H')+','+S('J')+',1,'+S('G')+',"slot",'+S('F')+',$F$6,'+S('D')+','+a+','+S('E')+','+b+')';
-const occupancy=(a,b)=>['予約済み','実施済み'].map(status=>'COUNTIFS('+V('D')+',$B$10,'+V('G')+',$F$6,'+V('E')+',"<"&'+b+','+V('F')+',">"&'+a+','+V('J')+',"'+status+'")').join('+');
+const changeID="'受付'!$X$4";
+const futureEffective='($B$7-IF('+changeID+'>0,1,0))';
+const occupancy=(a,b)=>['予約済み','実施済み'].map(status=>'COUNTIFS('+V('D')+',$B$10,'+V('G')+',$F$6,'+V('E')+',"<"&'+b+','+V('F')+',">"&'+a+','+V('J')+',"'+status+'")').join('+')+'-IF('+changeID+'>0,COUNTIFS('+V('A')+','+changeID+','+V('D')+',$B$10,'+V('G')+',$F$6,'+V('E')+',"<"&'+b+','+V('F')+',">"&'+a+','+V('J')+',"予約済み"),0)';
 function decision(a,b){
- return '=IFERROR(IF(NOT('+valid+'),"対象者未選択",IF(OR($H$6="入院中",$H$6="退所済み",$H$6="死亡"),"対象者状態で不可",IF(NOT(AND(ISNUMBER($B$10),ISNUMBER('+a+'),ISNUMBER('+b+'),'+a+'>=0,'+b+'<=1,'+b+'>'+a+',$B$10+'+a+'>=NOW())),"日時入力確認",IF($H$6="看取り","可能（看取り）",IF($H$6<>"通常","状態不明",IF('+slot(a,b)+'<>1,"基本枠不一致",IF('+open(a,b)+'=0,"営業時間外",IF('+close(a,b)+'>0,"日時除外",IF($B$7>='+max+',"未来予約あり",IF(AND($D$7<>"",$B$10<$H$7),"面会間隔不足",IF(('+occupancy(a,b)+')>='+capacity(a,b)+',"満枠","可能"))))))))))),"設定・データ確認")';
+ return '=IFERROR(IF(NOT('+valid+'),"対象者未選択",IF(OR($H$6="入院中",$H$6="退所済み",$H$6="死亡"),"対象者状態で不可",IF(NOT(AND(ISNUMBER($B$10),ISNUMBER('+a+'),ISNUMBER('+b+'),'+a+'>=0,'+b+'<=1,'+b+'>'+a+',$B$10+'+a+'>=NOW())),"日時入力確認",IF($H$6="看取り","可能（看取り）",IF($H$6<>"通常","状態不明",IF('+slot(a,b)+'<>1,"基本枠不一致",IF('+open(a,b)+'=0,"営業時間外",IF('+close(a,b)+'>0,"日時除外",IF('+futureEffective+'>='+max+',"未来予約あり",IF(AND($D$7<>"",$B$10<$H$7),"面会間隔不足",IF(('+occupancy(a,b)+')>='+capacity(a,b)+',"満枠","可能"))))))))))),"設定・データ確認")';
 }
-f(ui,'L7','=IFERROR(IF(NOT('+valid+'),"対象者未選択",IF($H$6="看取り","随時可（看取り）",IF($H$6<>"通常","対象者状態で不可",IF($B$7>='+max+',"未来予約あり","")))),"設定・データ確認")');
+f(ui,'L7','=IFERROR(IF(NOT('+valid+'),"対象者未選択",IF($H$6="看取り","随時可（看取り）",IF($H$6<>"通常","対象者状態で不可",IF('+futureEffective+'>='+max+',"未来予約あり","")))),"設定・データ確認")');
 f(ui,'B11',decision('$D$10','$F$10'));
 for(let r=40;r<=239;r++){f(ui,'E'+r,'=IF(A'+r+'="","",'+decision('B'+r,'C'+r).slice(1)+')');f(ui,'F'+r,'=IF(A'+r+'="","",'+occupancy('B'+r,'C'+r)+')')}
 // Rolling calendar: TODAY through the day before the same calendar date next month.
@@ -267,6 +269,7 @@ const show=a=>'=IF('+e(a)+'="","",'+e(a)+')';
 panel('A2:D2','面会受付',{fill:'#FFFFFF',bold:true,size:18});
 out('E2:F2','="'+version+'  /  "&'+e('B3'));
 guide.getRange('A2:F2').format.rowHeight=32;
+cell(guide,'X4',0);
 for(const [a,t] of [['A3','全員の月間予定'],['B3','入居者管理'],['C3','日時管理'],['D3','制約設定'],['E3','予約一覧'],['F3','DB再読込']])link(a,t);
 guide.getRange('A3:F3').format.rowHeight=25;
 label('A4','氏名検索');

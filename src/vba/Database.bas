@@ -7,6 +7,8 @@ Private Declare Function MoveFileExW Lib "kernel32" (ByVal src As Long, ByVal ds
 Private snapshots(2 To 5) As String
 Private loaded As Boolean
 Private autoBusy As Boolean
+Private diskSnapshots(2 To 5) As String
+Private lockDepth As Long
 
 Private Function W(ByVal n As Long) As Worksheet
     Set W = ThisWorkbook.Worksheets(Choose(n, "氏名検索", "入居者管理", "日時管理", "制約設定", "予約管理", "月間カレンダー", "月間予約一覧", "受付", "本日の予定"))
@@ -276,6 +278,7 @@ Public Sub LoadAll()
     On Error GoTo Failed
     Dim n As Long, why As String
     loaded = False
+    AcquireDbLock
     For n = 1 To 9
         W(n).Unprotect
         W(n).Protect UserInterfaceOnly:=True
@@ -290,10 +293,13 @@ Public Sub LoadAll()
     For n = 2 To 5
         ReadDb n
         snapshots(n) = Canonical(n)
+        diskSnapshots(n) = ReadText(DbPath(n))
     Next
     ConfigurePolicyLists
     W(1).Range("B3").Value2 = "READY"
     loaded = True
+    ReleaseDbLock
+    ClearChange
     Application.CalculateFull
     RefreshNameList
     RefreshNext
@@ -301,6 +307,8 @@ Public Sub LoadAll()
     Exit Sub
 Failed:
     why = Err.Description
+    ReleaseDbLock
+    loaded = False
     W(1).Range("B3").Value2 = "ERROR"
     RefreshUI
     MsgBox "CSV load failed: " & why, vbCritical
@@ -309,6 +317,24 @@ Public Sub ReloadAll()
     If MsgBox("Discard unsaved data edits and reload?", vbYesNo) = vbYes Then LoadAll
 End Sub
 Private Sub SaveDb(ByVal n As Long)
+    Dim reason As String, j As Long
+    GuardWrite
+    AcquireDbLock
+    On Error GoTo Failed
+    For j = 2 To 5
+        If ReadText(DbPath(j)) <> diskSnapshots(j) Then Err.Raise 5, , "DBが他で変更されました。再読込してください。"
+    Next
+    SaveDbLocked n
+    diskSnapshots(n) = ReadText(DbPath(n))
+    BackupNow
+    ReleaseDbLock
+    Exit Sub
+Failed:
+    reason = Err.Description
+    ReleaseDbLock
+    Err.Raise 5, , reason
+End Sub
+Private Sub SaveDbLocked(ByVal n As Long)
     GuardWrite
     Dim s As String, p As String, tmp As String, old As String, folder As String
     s = Canonical(n): p = DbPath(n): tmp = p & ".tmp"
@@ -321,7 +347,6 @@ Private Sub SaveDb(ByVal n As Long)
     If ReadText(tmp) <> s Then Err.Raise 5, , "Temporary CSV verification failed."
     If MoveFileExW(StrPtr(tmp), StrPtr(p), 9) = 0 Then Err.Raise 5, , "Could not replace CSV."
     snapshots(n) = s
-    BackupNow
 End Sub
 Private Sub CheckSaved()
     Dim n As Long
@@ -334,6 +359,7 @@ Public Sub SaveCurrent()
     Dim n As Long
     n = CurrentSheetNumber()
     If n < 2 Or n > 4 Then Exit Sub
+    If Not WarnSettings(n) Then Exit Sub
     SaveDb n
     If n = 2 Then
         autoBusy = True
@@ -382,12 +408,20 @@ Public Sub RegisterVisit()
     GuardWrite: CheckSaved
     Application.CalculateFull
     GuardSelection
-    Dim result As String, r As Long, n As Long, why As String
+    Dim result As String, r As Long, n As Long, why As String, changeId As Long, oldRow As Long, hit As Variant
     result = W(1).Range("B11").Value2
     If result <> "可能" And result <> "可能（看取り）" Then Err.Raise 5, , "Not available: " & result
     n = PositiveInt(W(1).Range("J10").Value2)
     If Application.CountIf(W(1).Range("T40:T51"), W(1).Range("H10").Value2) <> 1 Then Err.Raise 5, , "続柄をリストから選択してください。"
     If MsgBox("Register visit for " & W(1).Range("D6").Value2 & "?", vbYesNo + vbQuestion) <> vbYes Then Exit Sub
+    changeId = Val(W(8).Range("X4").Value2)
+    If changeId > 0 Then
+        hit = Application.Match(changeId, W(5).Range("A8:A" & LastRow(5)), 0)
+        If IsError(hit) Then Err.Raise 5, , "変更元予約不明"
+        oldRow = CLng(hit) + 7
+        If W(5).Cells(oldRow, 2).Value2 <> W(1).Range("L6").Value2 Or W(5).Cells(oldRow, 10).Value2 <> "予約済み" Then Err.Raise 5, , "変更元予約が無効"
+        W(5).Cells(oldRow, 10).Value2 = "取消"
+    End If
     r = NewRow(5)
     W(5).Cells(r, 1).Value2 = NextId(5)
     W(5).Cells(r, 2).Value2 = W(1).Range("L6").Value2
@@ -400,7 +434,9 @@ Public Sub RegisterVisit()
     W(5).Cells(r, 9).Value2 = n
     W(5).Cells(r, 10).Value2 = "予約済み"
     SaveDb 5
+    oldRow = 0
     r = 0
+    ClearChange
     autoBusy = True
     ClearDraft
     RefreshNext
@@ -411,6 +447,7 @@ Failed:
     why = Err.Description
     autoBusy = False
     If r > 0 Then W(5).Range(W(5).Cells(r, 1), W(5).Cells(r, 10)).ClearContents
+    If oldRow > 0 Then W(5).Cells(oldRow, 10).Value2 = "予約済み"
     MsgBox why, vbExclamation
 End Sub
 Public Sub UpdateVisitStatus()
@@ -452,6 +489,7 @@ Public Sub ShowAllCalendar()
     On Error GoTo Failed
     If loaded Then
         autoBusy = True
+        ClearChange
         W(1).Range("L4:O4").ClearContents
         W(8).Range("B4:F4,B9:F9,B16:F18,B20:F21").ClearContents
         ClearNext
@@ -514,6 +552,7 @@ Private Sub ClearDraft()
 End Sub
 
 Private Sub ResetNameInput()
+    ClearChange
     W(8).Range("B9:F9").ClearContents
     W(8).Range("B10").Value2 = "取消"
     ClearDraft
@@ -690,6 +729,7 @@ Public Sub BackupNow()
     If Not loaded Or ThisWorkbook.ReadOnly Then Exit Sub
     oldAlerts = Application.DisplayAlerts
     On Error GoTo Failed
+    AcquireDbLock
     Set people = CsvRows(2): Set visits = CsvRows(5)
     Set names = CreateObject("Scripting.Dictionary"): Set last = CreateObject("Scripting.Dictionary")
     Set counts = CreateObject("Scripting.Dictionary")
@@ -797,10 +837,12 @@ Public Sub BackupNow()
     If MoveFileExW(StrPtr(tmp), StrPtr(root & "\面会予定_最新.xlsx"), 9) = 0 Then Err.Raise 5, , "Backup replace failed."
     Application.DisplayAlerts = oldAlerts
     W(8).Range("B24").Value2 = "バックアップ更新: " & Format$(Now, "mm/dd hh:nn")
+    ReleaseDbLock
     Exit Sub
 Failed:
     reason = Err.Description
     On Error Resume Next
+    ReleaseDbLock
     If Not b Is Nothing Then b.Close False
     If Len(tmp) > 0 Then Kill tmp
     Application.DisplayAlerts = oldAlerts
@@ -863,3 +905,63 @@ End Sub
 Public Sub TodayNoShow()
     DirectStatus "来訪なし"
 End Sub
+
+
+Private Sub AcquireDbLock()
+    If lockDepth = 0 Then
+        On Error GoTo Busy
+        MkDir ThisWorkbook.Path & "\db\.visit-write-lock"
+    End If
+    lockDepth = lockDepth + 1
+    Exit Sub
+Busy:
+    Err.Raise 5, , "DBが使用中です。管理者がロックを確認してください。"
+End Sub
+Private Sub ReleaseDbLock()
+    If lockDepth <= 0 Then Exit Sub
+    lockDepth = lockDepth - 1
+    If lockDepth = 0 Then RmDir ThisWorkbook.Path & "\db\.visit-write-lock"
+End Sub
+Private Sub ClearChange()
+    W(8).Range("X4").Value2 = 0
+    W(8).Range("C25").Value2 = ""
+End Sub
+Public Sub StartChange()
+    Dim rid As Long, hit As Variant, r As Long
+    On Error GoTo Failed
+    GuardWrite: CheckSaved: GuardSelection
+    If Val(W(8).Range("X4").Value2) > 0 Then
+        ClearChange: ClearDraft: RefreshNext: Exit Sub
+    End If
+    rid = PositiveInt(W(1).Range("B13").Value2)
+    hit = Application.Match(rid, W(5).Range("A8:A" & LastRow(5)), 0)
+    If IsError(hit) Then Err.Raise 5, , "予約を選択してください。"
+    r = CLng(hit) + 7
+    If W(5).Cells(r, 2).Value2 <> W(1).Range("L6").Value2 Or W(5).Cells(r, 10).Value2 <> "予約済み" Or W(5).Cells(r, 4).Value2 < CDbl(Date) Then Err.Raise 5, , "未来予約を選択してください。"
+    W(8).Range("X4").Value2 = rid
+    W(8).Range("C25").Value2 = "日時変更中: 元の予約は確定まで維持"
+    ClearDraft: RefreshNext
+    Exit Sub
+Failed:
+    MsgBox Err.Description, vbExclamation
+End Sub
+Private Function WarnSettings(ByVal n As Long) As Boolean
+    Dim r As Long, hit As Variant, status As String, reason As String, cnt As Long
+    For r = 8 To LastRow(5)
+        If W(5).Cells(r, 10).Value2 = "予約済み" And W(5).Cells(r, 4).Value2 >= CDbl(Date) Then
+            If n = 2 Then
+                hit = Application.Match(W(5).Cells(r, 2).Value2, W(2).Range("A8:A507"), 0)
+                If IsError(hit) Then
+                    cnt = cnt + 1
+                Else
+                    status = W(2).Cells(hit + 7, 5).Value2
+                    If (status <> "通常" And status <> "看取り") Or W(2).Cells(hit + 7, 4).Value2 <> W(5).Cells(r, 7).Value2 Then cnt = cnt + 1
+                End If
+            Else
+                cnt = cnt + 1
+            End If
+        End If
+    Next
+    WarnSettings = True
+    If cnt > 0 Then WarnSettings = (MsgBox("影響確認が必要な既存予約 " & cnt & " 件。自動取消は行いません。保存しますか？", vbYesNo + vbDefaultButton2) = vbYes)
+End Function

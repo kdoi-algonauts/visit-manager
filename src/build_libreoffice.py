@@ -151,6 +151,10 @@ def configure(d):
     sh[7].getCellRangeByName("A24").String="バックアップ"
     sh[7].getCellRangeByName("B24:F24").merge(True)
     sh[7].getCellRangeByName("B24").String="未出力"
+    button(7,"A25:B25","日時変更 / 中止","start_change")
+    sh[7].getCellRangeByName("C25:F25").merge(True)
+    sh[7].getCellRangeByName("X4").Value=0
+    sh[7].Columns.getByIndex(23).IsVisible=False
     try:
         sheet_events=sh[7].getEvents()
         if not sheet_events.hasByName("OnChange"): raise RuntimeError(str(sheet_events.getElementNames()))

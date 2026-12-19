@@ -4,6 +4,7 @@ Run as an embedded document Python macro when the LibreOffice Python scripting
 provider is available. Also importable by the developer's UNO acceptance test.
 """
 import csv
+from contextlib import contextmanager
 from functools import wraps
 import io
 import os
@@ -146,7 +147,35 @@ def put(i,rows):
 
 def calc(): doc().calculateAll()
 
+_lock_depth=0
+_baseline=None
+@contextmanager
+def db_lock():
+    global _lock_depth
+    lock=db_path(0).parent/".visit-write-lock"
+    outer=_lock_depth==0
+    if outer:
+        try:lock.mkdir()
+        except FileExistsError:raise ValueError("DBが使用中です。異常終了時は管理者がロックを確認してください。")
+    _lock_depth+=1
+    try:yield
+    finally:
+        _lock_depth-=1
+        if outer:lock.rmdir()
+
+def fingerprint():
+    return tuple(db_path(i).read_bytes() for i in range(4))
+
 def write(i):
+    global _baseline
+    with db_lock():
+        if _baseline is None or fingerprint()!=_baseline:
+            raise ValueError("DBが他で変更されました。再読込してから操作してください。")
+        _write_locked(i)
+        _baseline=fingerprint()
+        backup_now()
+
+def _write_locked(i):
     guard()
     rng=range_db(i)
     # Data sheets are protected in the distributed file; prevent formulas being saved as data.
@@ -162,7 +191,6 @@ def write(i):
         os.replace(tmp,p)
     finally:
         if os.path.exists(tmp): os.remove(tmp)
-    backup_now()
 
 
 # Emergency export: only persisted, validated CSVs; never copy the live UI.
@@ -250,6 +278,12 @@ def export_emergency(rows, target, now):
 def backup_now():
     if doc().isReadonly() or cell(0,"B3").String!="READY":return
     try:
+        with db_lock():_backup_locked()
+    except Exception as exc:
+        try:cell(7,"B24").String="バックアップ更新失敗（CSVとは別）"
+        finally:notify("バックアップ更新失敗。直前のCSV保存結果とは別です: "+str(exc),True)
+
+def _backup_locked():
         rows=persisted_rows();now=datetime.now()
         root=db_path(0).parent.parent/"backup";root.mkdir(exist_ok=True)
         daily=root/"daily"/now.strftime("%Y%m%d_%H%M%S_%f")
@@ -273,9 +307,7 @@ def backup_now():
             if day in seen or len(seen)>=30:shutil.rmtree(p)
             else:seen.add(day)
         cell(7,"B24").String="バックアップ更新: "+now.strftime("%m/%d %H:%M")
-    except Exception as exc:
-        cell(7,"B24").String="バックアップ更新失敗（CSVとは別）"
-        notify("バックアップ更新失敗。直前のCSV保存結果とは別です: "+str(exc),True)
+
 
 def close_app(*args):
     backup_now()
@@ -382,10 +414,15 @@ def policy_lists():
         r.Validation=v
 
 def load_core():
+    global _baseline
+    _baseline=None
+    clear_change()
     cell(0,"B3").String="LOADING"
     cell(0,"L4").String="";cell(0,"M4").String="";cell(0,"N4").String="";input_cell("B13").String="";input_cell("B4").String="";cell(0,"O4").String="";clear_draft();input_cell("B10").Formula="=TODAY()";clear_next()
     try:
-        allrows=[read_rows(i) for i in range(4)]
+        with db_lock():
+            allrows=[read_rows(i) for i in range(4)]
+            _baseline=fingerprint()
         for i,rows in enumerate(allrows):
             validate(i,rows,{str(positive(r[0])) for r in allrows[0]} if i==3 else None)
         for i,rows in enumerate(allrows): put(i,rows)
@@ -413,6 +450,9 @@ def load_all(*args):
 def save_current(*args):
     i=SHEET_NAMES.index(doc().CurrentController.ActiveSheet.Name)-1
     if i not in (0,1,2): raise ValueError("編集用DBシートを選択してください。")
+    if i in (0,1,2):
+        warnings=change_warnings(i,raw_rows(i),raw_rows(0),raw_rows(3))
+        if warnings and not confirm("既存予約への影響を確認してください:\n"+"\n".join(warnings[:10])+"\n保存しますか？"):return
     write(i)
     if i==0:
         input_cell("B4").String="";reset_name_input()
@@ -437,6 +477,10 @@ def register_visit(*args):
     guard();ensure_saved();calc();guard_selection()
     if cell(0,"B11").String not in ("可能","可能（看取り）"): raise ValueError("予約不可: "+cell(0,"B11").String)
     rows=raw_rows(3)
+    change_id=int(cell(7,"X4").Value)
+    if change_id:
+        old=next((r for r in rows if r[0]==change_id and r[1]==cell(0,"L6").Value and r[9]=="予約済み"),None)
+        if old is None:raise ValueError("変更元予約が無効です。")
     if len(rows)>=LIMITS[3]: raise ValueError("予約行数上限")
     relation=text(cell(0,"H10").String)
     if relation not in tuple(r[0] for r in cell(0,"T40:T51").getDataArray()): raise ValueError("続柄をリストから選択してください。")
@@ -444,10 +488,11 @@ def register_visit(*args):
          cell(0,"B10").Value,cell(0,"D10").Value,cell(0,"F10").Value,cell(0,"F6").String,
          relation,positive(cell(0,"J10").Value),"予約済み")
     try:
-        put(3,rows+[row]);write(3)
+        updated=[r[:9]+("取消",) if change_id and r[0]==change_id else r for r in rows]+[row]
+        put(3,updated);write(3)
     except Exception:
         put(3,rows);raise
-    clear_draft();refresh_next();notify("予約登録完了")
+    clear_change();clear_draft();refresh_next();notify("予約変更完了" if change_id else "予約登録完了")
 
 @action
 def update_visit(*args):
@@ -498,6 +543,7 @@ def clear_draft():
     for a in ("SLOT","D10","F10","H10","J10"):input_cell(a).String=""
 
 def reset_name_input():
+    clear_change()
     # Discard the previous person's draft.
     input_cell("B13").String=""
     input_cell("D13").String="取消"
@@ -572,6 +618,7 @@ def guide(*args): doc().CurrentController.setActiveSheet(sheet(7))
 
 @action
 def calendar_all(*args):
+    clear_change()
     for a in ("L4","M4","N4","O4"):cell(0,a).String=""
     for a in ("B4","B13","SLOT","D10","F10","H10","J10"):input_cell(a).String=""
     clear_next();calc()
@@ -643,4 +690,41 @@ def today_completed(*args):direct_status("実施済み")
 @action
 def today_no_show(*args):direct_status("来訪なし")
 
-g_exportedScripts=(today_view,today_completed,today_no_show,close_app,open_app,guide,calendar_all,home_changed,next_available,load_all,save_current,add_current,register_visit,update_visit,home,people,schedule,policy,reservations,calendar_view,month_view)
+def change_warnings(index, proposed, people, visits):
+    future=[r for r in visits if r[9]=="予約済み" and r[3]>=date_serial(date.today())]
+    if index==0:
+        lookup={r[0]:r for r in proposed}
+        return [f"{r[2]}: 状態または所属の変更（予約 {r[0]}）" for r in future
+                if r[1] not in lookup or lookup[r[1]][4] not in ("通常","看取り") or lookup[r[1]][3]!=r[6]]
+    if index==1:
+        # Warn when an existing booking no longer fits one basic slot/open
+        # or overlaps a closed rule; preserve records even if settings change.
+        result=[]
+        for r in future:
+            day=EPOCH+timedelta(days=r[3])
+            weekday=("MON","TUE","WED","THU","FRI","SAT","SUN")[day.weekday()]
+            applicable=[x for x in proposed if (x[1]=="" or x[1]==r[3]) and (x[2]=="" or x[2]==weekday) and x[5] in ("ALL",r[6])]
+            person=next((p for p in people if p[0]==r[1]),None)
+            if person and person[4]=="看取り":continue
+            if not any(x[6]=="open" and x[3]<=r[4] and x[4]>=r[5] for x in applicable) or not any(x[6]=="slot" and x[5]==r[6] and x[3]==r[4] and x[4]==r[5] for x in applicable) or any(x[6]=="closed" and x[3]<r[5] and x[4]>r[4] for x in applicable):
+                result.append(f"{r[2]}: 日時制約と競合（予約 {r[0]}）")
+        return result
+    return ["制約変更は既存予約を自動取消しません。"] if future else []
+
+def clear_change():
+    cell(7,"X4").Value=0
+    cell(7,"C25").String=""
+
+@action
+def start_change(*args):
+    guard();ensure_saved();guard_selection()
+    if cell(7,"X4").Value:
+        clear_change();clear_draft();refresh_next();return
+    rid=positive(cell(0,"B13").Value)
+    old=next((r for r in raw_rows(3) if r[0]==rid and r[1]==cell(0,"L6").Value and r[9]=="予約済み" and r[3]>=date_serial(date.today())),None)
+    if old is None:raise ValueError("変更する未来予約を選択してください。")
+    cell(7,"X4").Value=rid
+    cell(7,"C25").String="日時変更中: 元の予約は確定まで維持"
+    clear_draft();refresh_next()
+
+g_exportedScripts=(start_change,today_view,today_completed,today_no_show,close_app,open_app,guide,calendar_all,home_changed,next_available,load_all,save_current,add_current,register_visit,update_visit,home,people,schedule,policy,reservations,calendar_view,month_view)
