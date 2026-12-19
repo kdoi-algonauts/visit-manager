@@ -1,0 +1,6 @@
+﻿id,resident_id,date,start_time,end_time,affiliation_at_booking,relationship,visitors_count,status
+1,1,2026-12-15,10:30,11:00,従来,長男,2,completed
+2,1,2026-12-22,11:00,11:30,従来,長女,1,booked
+3,6,2026-12-18,10:30,11:00,従来,長女,1,completed
+4,6,2026-12-21,11:00,11:30,従来,長女,1,cancelled
+5,2,2026-12-20,18:00,18:30,ユニット,家族,2,booked

@@ -1,0 +1,14 @@
+db/
+dist/*
+!dist/面会管理_template.xlsx
+*.xlsm
+*.ods
+__pycache__/
+*.pyc
+~$*
+*.zip
+*.bak
+*.tmp
+node_modules/
+.~lock.*
+db_*/

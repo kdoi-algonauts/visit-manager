@@ -1,0 +1,7 @@
+﻿id,name,affiliation,status
+1,山田太郎,従来,alive
+2,山田花子,ユニット,end_of_life
+3,鈴木一郎,従来,hospitalized
+4,田中次郎,ユニット,discharged
+5,高橋三郎,従来,deceased
+6,佐藤花子,従来,alive

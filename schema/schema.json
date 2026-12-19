@@ -1,0 +1,35 @@
+{
+  "resident_master": [
+    "id",
+    "name",
+    "affiliation",
+    "status"
+  ],
+  "visit_schedule": [
+    "id",
+    "date",
+    "day_of_week",
+    "start_time",
+    "end_time",
+    "affiliation",
+    "rule_type",
+    "capacity",
+    "description"
+  ],
+  "visit_policy": [
+    "key",
+    "value",
+    "description"
+  ],
+  "visit_reservations": [
+    "id",
+    "resident_id",
+    "date",
+    "start_time",
+    "end_time",
+    "affiliation_at_booking",
+    "relationship",
+    "visitors_count",
+    "status"
+  ]
+}

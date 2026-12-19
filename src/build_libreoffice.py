@@ -1,0 +1,133 @@
+#!/usr/bin/env python3
+"""Build the Calc application on a developer PC with LibreOffice + UNO."""
+import json, os, re, shutil, subprocess, tempfile, time, zipfile
+from pathlib import Path
+from xml.etree import ElementTree as ET
+import uno
+ROOT=Path(__file__).resolve().parent.parent
+OUT=ROOT/"面会管理.ods"
+def prop(k,v):
+    p=uno.createUnoStruct("com.sun.star.beans.PropertyValue");p.Name=k;p.Value=v;return p
+def uri(fn):
+    return "vnd.sun.star.script:lo_adapter.py$"+fn+"?language=Python&location=document"
+def build(d):
+    sh=[d.Sheets.getByIndex(i) for i in range(7)]
+    for name,fs in json.loads((ROOT/"src/formulas.json").read_text()).items():
+        for addr,f in fs.items():
+            d.Sheets.getByName(name).getCellRangeByName(addr).Formula=re.sub(r"'([^']+)'!",r"'\1'.",f).replace(",",";")
+    for i,span in [(1,"E8:E507"),(2,"J8:K207"),(4,"J8:P3007"),(6,"A8:I3007")]:
+        sh[i].getCellRangeByName(span).fillAuto(uno.Enum("com.sun.star.sheet.FillDirection","TO_BOTTOM"),1)
+    for i,span in [(1,"A8:D507"),(2,"A8:I207"),(3,"A8:C20"),(4,"A8:I3007")]:
+        sh[i].getCellRangeByName(span).clearContents(23)
+    sh[0].getCellRangeByName("B3").String="NOT LOADED"
+    for a in "B4 L4 M4 L5 M5 N5 O4 P5 Q5 R5 D10 F10 H10 J10 B13".split(): sh[0].getCellRangeByName(a).String=""
+    sh[0].getCellRangeByName("B10").Formula="=TODAY()"
+    def button(i,a,label,fn):
+        s=sh[i];page=s.DrawPage;forms=page.Forms
+        if not forms.hasByName("VisitControls"):
+            forms.insertByName("VisitControls",d.createInstance("com.sun.star.form.component.Form"))
+        form=forms.getByName("VisitControls")
+        model=d.createInstance("com.sun.star.form.component.CommandButton")
+        model.Name=fn;model.Label=label
+        n=form.Count;form.insertByIndex(n,model)
+        shape=d.createInstance("com.sun.star.drawing.ControlShape");shape.Control=model
+        rng=s.getCellRangeByName(a);shape.Position=rng.Position;shape.Size=rng.Size
+        page.add(shape)
+        ev=uno.createUnoStruct("com.sun.star.script.ScriptEventDescriptor")
+        ev.ListenerType="com.sun.star.awt.XActionListener";ev.EventMethod="actionPerformed"
+        ev.ScriptType="Script";ev.ScriptCode=uri(fn)
+        form.registerScriptEvent(n,ev)
+    for a,l,f in [("I3:K3","月間カレンダー","calendar_view"),("F4:G4","候補を選択","select_person"),("H4:K4","次回枠を検索・入力","next_available"),("A12:B12","予約登録","register_visit"),("C12:D12","DB再読込","load_all"),("E12:F12","入居者管理","people"),("G12:H12","日時管理","schedule"),("I12:K12","制約設定","policy"),("E13:F13","状態更新","update_visit"),("G13:H13","予約一覧","reservations"),("I13:K13","枠を選択","select_slot")]:
+        button(0,a,l,f)
+    for i in (1,2):
+        button(i,"B4","新規追加","add_current");button(i,"C4","DB保存","save_current");button(i,"D4","戻る","home")
+    sh[3].getCellRangeByName("B4").String=""
+    button(3,"C4","DB保存","save_current");button(3,"D4","戻る","home")
+    sh[4].getCellRangeByName("B4:C4").clearContents(23)
+    button(4,"D4","戻る","home")
+    button(5,"G3","氏名検索へ","home");button(5,"G4","全件一覧","month_view");button(6,"H3","カレンダーへ","calendar_view")
+    for col in range(9,16):sh[4].Columns.getByIndex(col).IsVisible=False
+    sh[6].Columns.getByIndex(8).IsVisible=False
+    for i,spans in [(0,"B4 B10 D10 F10 H10 J10 B13 D13"),(1,"B8:D507"),(2,"B8:I207"),(3,"B8:C20")]:
+        for span in spans.split():
+            r=sh[i].getCellRangeByName(span);p=r.CellProtection;p.IsLocked=False;r.CellProtection=p
+    for col in range(11,21): sh[0].Columns.getByIndex(col).IsVisible=False
+    for col in (11,12,13): sh[2].Columns.getByIndex(col).IsVisible=False
+    for col in (4,5,6): sh[3].Columns.getByIndex(col).IsVisible=False
+    for i,spans in [(0,"B4 B10 D10 F10 J10 B13"),(2,"B8:B207 D8:E207 H8:H207"),(3,"B8 B10")]:
+        for span in spans.split():
+            rng=sh[i].getCellRangeByName(span);v=rng.Validation;v.ShowErrorMessage=False;rng.Validation=v
+    for i,spans in [(0,"H10 D13"),(1,"C8:C507 D8:D507"),(2,"C8:C207 F8:F207 G8:G207")]:
+        for span in spans.split():
+            rng=sh[i].getCellRangeByName(span);v=rng.Validation
+            v.ShowErrorMessage=True;v.ErrorAlertStyle=uno.Enum("com.sun.star.sheet.ValidationAlertStyle","STOP")
+            v.ErrorTitle="入力確認";v.ErrorMessage="リストから選択してください。";rng.Validation=v
+    for i,name,area,width,height in [(5,"VisitCalendar","A1:G54",42000,29700),(6,"VisitMonthList","A1:H7",29700,21000)]:
+        sh[i].setPrintAreas((sh[i].getCellRangeByName(area).getRangeAddress(),))
+        try:
+            styles=d.StyleFamilies.getByName("PageStyles")
+            style=d.createInstance("com.sun.star.style.PageStyle");styles.insertByName(name,style)
+            style.IsLandscape=True;style.Width=width;style.Height=height
+            style.ScaleToPagesX=1;style.ScaleToPagesY=1 if i==5 else 0
+            sh[i].PageStyle=name
+        except Exception as exc:print("Warning: print style:",exc)
+    sh[6].setTitleRows(sh[6].getCellRangeByName("A7:H7").getRangeAddress())
+    sh[6].setPrintTitleRows(True)
+    for s in sh:s.protect("")
+    uno.invoke(d.Events,"replaceByName",("OnLoad",uno.Any("[]com.sun.star.beans.PropertyValue",(prop("EventType","Script"),prop("Script",uri("load_all"))))))
+    try:
+        sheet_events=sh[0].getEvents()
+        if not sheet_events.hasByName("OnChange"): raise RuntimeError(str(sheet_events.getElementNames()))
+        uno.invoke(sheet_events,"replaceByName",("OnChange",uno.Any("[]com.sun.star.beans.PropertyValue",(prop("EventType","Script"),prop("Script",uri("home_changed"))))))
+        print("Automatic name-search event configured.")
+    except Exception as exc:
+        print("Warning: name-search change event not configured; use the next-slot button:",exc)
+    d.CurrentController.setActiveSheet(sh[0]);d.calculateAll()
+    d.storeAsURL(uno.systemPathToFileUrl(str(OUT)),(prop("FilterName","calc8"),prop("Overwrite",True)))
+def embed():
+    ns="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0"
+    ET.register_namespace("manifest",ns)
+    tmp=OUT.with_suffix(".tmp")
+    with zipfile.ZipFile(OUT) as source,zipfile.ZipFile(tmp,"w") as z:
+        for entry in source.infolist():
+            data=source.read(entry.filename)
+            if entry.filename=="META-INF/manifest.xml":
+                tree=ET.fromstring(data)
+                for path in ["Scripts/","Scripts/python/","Scripts/python/lo_adapter.py"]:
+                    ET.SubElement(tree,f"{{{ns}}}file-entry",{f"{{{ns}}}full-path":path,f"{{{ns}}}media-type":""})
+                data=ET.tostring(tree,encoding="utf-8",xml_declaration=True)
+            z.writestr(entry,data)
+        z.write(ROOT/"src/lo_adapter.py","Scripts/python/lo_adapter.py",compress_type=zipfile.ZIP_DEFLATED)
+    os.replace(tmp,OUT)
+def main():
+    with tempfile.TemporaryDirectory() as t:
+        name="visit"+str(os.getpid())
+        template=Path(t)/"template.xlsx"
+        shutil.copy2(ROOT/"dist/面会管理_template.xlsx",template)
+        d=None;desktop=None
+        p=subprocess.Popen(["libreoffice","--headless","--norestore","--nodefault","--nofirststartwizard",f"-env:UserInstallation={(Path(t)/"profile").as_uri()}",f"--accept=pipe,name={name};urp;StarOffice.ComponentContext"],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+        try:
+            resolver=uno.getComponentContext().ServiceManager.createInstanceWithContext("com.sun.star.bridge.UnoUrlResolver",uno.getComponentContext())
+            for i in range(30):
+                try:ctx=resolver.resolve(f"uno:pipe,name={name};urp;StarOffice.ComponentContext");break
+                except Exception:time.sleep(.25)
+            else: raise RuntimeError("LibreOffice UNO connection failed")
+            desktop=ctx.ServiceManager.createInstanceWithContext("com.sun.star.frame.Desktop",ctx)
+            d=desktop.loadComponentFromURL(uno.systemPathToFileUrl(str(template)),"_blank",0,(prop("Hidden",True),prop("MacroExecutionMode",0)))
+            if d is None:raise RuntimeError("Could not open template")
+            build(d)
+            d.close(True);d=None;embed()
+            print("Built",OUT)
+        finally:
+            if d is not None:
+                try:d.close(True)
+                except Exception:
+                    try:d.dispose()
+                    except Exception:pass
+            if desktop is not None:
+                try:desktop.terminate()
+                except Exception:pass
+            p.terminate()
+            try:p.wait(5)
+            except subprocess.TimeoutExpired:p.kill()
+if __name__=="__main__":main()

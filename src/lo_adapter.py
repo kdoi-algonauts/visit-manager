@@ -1,0 +1,399 @@
+"""Native LibreOffice Calc adapter. Business decisions remain spreadsheet formulas.
+
+Run as an embedded document Python macro when the LibreOffice Python scripting
+provider is available. Also importable by the developer's UNO acceptance test.
+"""
+import csv
+from functools import wraps
+import io
+import os
+import shutil
+from datetime import date, timedelta, datetime
+from pathlib import Path
+import tempfile
+import uno
+
+NAMES = ("resident_master", "visit_schedule", "visit_policy", "visit_reservations")
+HEADERS = (
+    ("id","name","affiliation","status"),
+    ("id","date","day_of_week","start_time","end_time","affiliation","rule_type","capacity","description"),
+    ("key","value","description"),
+    ("id","resident_id","date","start_time","end_time","affiliation_at_booking","relationship","visitors_count","status"),
+)
+LIMITS = (500, 200, 13, 3000)
+RESIDENT = {"alive":"通常","end_of_life":"看取り","hospitalized":"入院中","discharged":"退所済み","deceased":"死亡"}
+VISIT = {"booked":"予約済み","completed":"実施済み","cancelled":"取消","no_show":"来訪なし"}
+EPOCH = date(1899,12,30)
+AFF = ("従来","ユニット")
+
+def doc():
+    return XSCRIPTCONTEXT.getDocument()
+
+def sheet(n):
+    return doc().Sheets.getByIndex(n)
+
+def cell(n, a):
+    return sheet(n).getCellRangeByName(a)
+
+def db_path(i):
+    url = doc().URL
+    if not url.startswith("file:"):
+        raise ValueError("ローカルまたは共有フォルダに配置してください。")
+    return Path(uno.fileUrlToSystemPath(url)).parent / "db" / (NAMES[i]+".csv")
+
+def guard():
+    if doc().isReadonly():
+        raise ValueError("読み取り専用のためDB保存できません。")
+    if cell(0,"B3").String != "READY":
+        raise ValueError("DBを読み込んでください。")
+
+def positive(v):
+    n=float(v)
+    if n != int(n) or not 1 <= n <= 2147483646:
+        raise ValueError("正整数を入力してください。")
+    return int(n)
+
+def text(v):
+    s=str(v)
+    if len(s)>250 or any(c in s for c in "\r\n\t") or s.lstrip().startswith(("=","+","-","@")):
+        raise ValueError("不正な文字列です。")
+    return s
+
+def decode(i,j,s):
+    if s=="": return ""
+    if (i,j) in ((1,1),(3,2)):
+        d=date.fromisoformat(s)
+        if d.isoformat()!=s: raise ValueError("日付形式")
+        return (d-EPOCH).days
+    if i in (1,3) and j in (3,4):
+        h,m=map(int,s.split(":"))
+        if not 0<=h<=24 or not 0<=m<60 or (h==24 and m!=0): raise ValueError("時刻形式")
+        return (h*60+m)/1440
+    if (i!=2 and j==0) or (i,j) in ((1,7),(3,1),(3,7)): return positive(s)
+    if (i,j)==(0,3): return RESIDENT[s]
+    if (i,j)==(3,8): return VISIT[s]
+    if i==2 and j==1 and s.isdigit(): return int(s)
+    return text(s)
+
+def encode(i,j,v):
+    if v=="": return ""
+    if (i,j) in ((1,1),(3,2)):
+        x=float(v)
+        if x!=int(x) or x<61: raise ValueError("日付入力")
+        return (EPOCH+timedelta(days=int(x))).isoformat()
+    if i in (1,3) and j in (3,4):
+        x=float(v)*1440; m=round(x)
+        if abs(x-m)>0.000001 or not 0<=m<=1440: raise ValueError("時刻入力")
+        return f"{m//60:02d}:{m%60:02d}"
+    if (i!=2 and j==0) or (i,j) in ((1,7),(3,1),(3,7)): return str(positive(v))
+    if (i,j)==(0,3): return {v:k for k,v in RESIDENT.items()}[v]
+    if (i,j)==(3,8): return {v:k for k,v in VISIT.items()}[v]
+    if i==2 and j==1 and isinstance(v,(int,float)): return str(int(v)) if v==int(v) else str(v)
+    return text(v)
+
+def range_db(i):
+    return sheet(i+1).getCellRangeByPosition(0,7,len(HEADERS[i])-1,6+LIMITS[i])
+
+def raw_rows(i):
+    return [tuple(r) for r in range_db(i).getDataArray() if any(v!="" for v in r)]
+
+def read_rows(i):
+    with db_path(i).open(encoding="utf-8-sig",newline="") as f:
+        rows=list(csv.reader(f))
+    if not rows or tuple(rows[0])!=HEADERS[i]: raise ValueError("CSVヘッダー不一致: "+NAMES[i])
+    if len(rows)-1>LIMITS[i]: raise ValueError("行数上限超過")
+    if any(len(r)!=len(HEADERS[i]) for r in rows[1:]): raise ValueError("CSV列数不一致")
+    return [tuple(decode(i,j,v) for j,v in enumerate(r)) for r in rows[1:]]
+
+def validate(i,rows,resident_ids=None):
+    ids=set(); result=[]
+    for r in rows:
+        a=tuple(encode(i,j,v) for j,v in enumerate(r))
+        if not a[0] or a[0] in ids: raise ValueError("ID/キー重複または未入力")
+        ids.add(a[0])
+        if i==0:
+            if not a[1].strip() or a[2] not in AFF or a[3] not in RESIDENT: raise ValueError("入居者の属性不正")
+        elif i==1:
+            if a[1] and a[2]: raise ValueError("日付・曜日は排他")
+            if a[2] not in ("","MON","TUE","WED","THU","FRI","SAT","SUN"): raise ValueError("曜日不正")
+            if not a[3] or not a[4] or a[3]>=a[4]: raise ValueError("時間帯不正")
+            if a[5] not in ("ALL",*AFF) or a[6] not in ("open","slot","closed"): raise ValueError("所属・ルール不正")
+            if (a[6]=="slot" and (a[5]=="ALL" or not a[7])) or (a[6]!="slot" and a[7]): raise ValueError("定員設定不正")
+        elif i==2:
+            if a[0]=="min_gap_days":
+                if not a[1].isdigit(): raise ValueError("面会間隔不正")
+            elif a[0]=="max_future_bookings": positive(a[1])
+            elif a[0]=="gap_mode":
+                if a[1] not in ("clear_days","date_difference"): raise ValueError("間隔モード不正")
+            else: raise ValueError("設定キー不正")
+        else:
+            if not all(a[j] for j in (1,2,3,4,5,6,7,8)) or a[3]>=a[4] or a[5] not in AFF or a[8] not in VISIT: raise ValueError("予約データ不正")
+            if resident_ids is not None and a[1] not in resident_ids: raise ValueError("入居者ID不明")
+        result.append(a)
+    if i==2 and len(ids)!=3: raise ValueError("設定3件が必要")
+    return result
+
+def validated(i,rows):
+    return validate(i,rows,{str(positive(r[0])) for r in raw_rows(0)} if i==3 else None)
+
+def put(i,rows):
+    width=len(HEADERS[i])
+    range_db(i).setDataArray(tuple(rows)+tuple(("",)*width for _ in range(LIMITS[i]-len(rows))))
+
+def calc(): doc().calculateAll()
+
+def write(i):
+    guard()
+    rng=range_db(i)
+    # Data sheets are protected in the distributed file; prevent formulas being saved as data.
+    formulas=rng.queryContentCells(16) # com.sun.star.sheet.CellFlags.FORMULA
+    if formulas.getRangeAddresses(): raise ValueError("DBに数式を記録できません。")
+    rows=validated(i,raw_rows(i)); p=db_path(i)
+    backup=p.parent/"backup"; backup.mkdir(exist_ok=True)
+    shutil.copy2(p,backup/(p.name+"."+datetime.now().strftime("%Y%m%d_%H%M%S_%f")+".bak"))
+    fd,tmp=tempfile.mkstemp(prefix=p.name+".",suffix=".tmp",dir=p.parent)
+    try:
+        with os.fdopen(fd,"w",encoding="utf-8-sig",newline="") as f:
+            w=csv.writer(f);w.writerow(HEADERS[i]);w.writerows(rows)
+        os.replace(tmp,p)
+    finally:
+        if os.path.exists(tmp): os.remove(tmp)
+
+def ensure_saved():
+    for i in range(4):
+        if validated(i,raw_rows(i))!=validated(i,read_rows(i)):
+            raise ValueError("未保存のDB編集があります: "+NAMES[i])
+
+def unprotect_all():
+    for i in range(doc().Sheets.Count):
+        if sheet(i).isProtected(): sheet(i).unprotect("")
+
+def protect_all():
+    for i in range(doc().Sheets.Count):
+        if not sheet(i).isProtected(): sheet(i).protect("")
+
+def notify(message,error=False):
+    try:
+        win=doc().CurrentController.Frame.ContainerWindow
+        toolkit=win.getToolkit()
+        box=toolkit.createMessageBox(win,uno.Enum("com.sun.star.awt.MessageBoxType","ERRORBOX" if error else "INFOBOX"),1,"面会管理",str(message))
+        box.execute()
+    except Exception:
+        print(message)
+
+_busy=False
+def action(fn):
+    @wraps(fn)
+    def wrapped(*args):
+        global _busy
+        if _busy:return
+        _busy=True
+        try:
+            unprotect_all()
+            fn(*args)
+        except Exception as exc:
+            notify(str(exc),True)
+        finally:
+            try:protect_all()
+            finally:_busy=False
+    return wrapped
+
+def policy_lists():
+    ranges={"min_gap_days":"$E$8:$E$38","gap_mode":"$F$8:$F$9","max_future_bookings":"$G$8:$G$17"}
+    for row in range(8,21):
+        key=cell(3,f"A{row}").String
+        r=cell(3,f"B{row}");v=r.Validation
+        v.Type=uno.Enum("com.sun.star.sheet.ValidationType","LIST" if key in ranges else "ANY")
+        if key in ranges:
+            v.setFormula1(ranges[key])
+            v.ShowList=1
+            v.ShowErrorMessage=key=="gap_mode"
+            v.ErrorAlertStyle=uno.Enum("com.sun.star.sheet.ValidationAlertStyle","STOP")
+            v.ErrorMessage="リストから選択してください。"
+        r.Validation=v
+
+def load_core():
+    cell(0,"B3").String="LOADING"
+    cell(0,"L4").String="";cell(0,"M4").String="";cell(0,"O4").String=cell(0,"B4").String;clear_next()
+    try:
+        allrows=[read_rows(i) for i in range(4)]
+        for i,rows in enumerate(allrows):
+            validate(i,rows,{str(positive(r[0])) for r in allrows[0]} if i==3 else None)
+        for i,rows in enumerate(allrows): put(i,rows)
+        try:policy_lists()
+        except Exception as exc: print("Policy list warning:",exc)
+        cell(0,"B3").String="READY"
+        calc()
+        refresh_next()
+    except Exception:
+        cell(0,"B3").String="ERROR"
+        raise
+
+@action
+def load_all(*args):
+    load_core()
+
+@action
+def save_current(*args):
+    i=doc().CurrentController.ActiveSheet.getCellByPosition(0,0).CellAddress.Sheet-1
+    if i not in (0,1,2): raise ValueError("編集用DBシートを選択してください。")
+    write(i);refresh_next();notify("DB保存完了")
+
+@action
+def add_current(*args):
+    guard()
+    i=doc().CurrentController.ActiveSheet.getCellByPosition(0,0).CellAddress.Sheet-1
+    if i not in (0,1): raise ValueError("入居者または日時DBを選択してください。")
+    rows=raw_rows(i)
+    if len(rows)>=LIMITS[i]: raise ValueError("行数上限")
+    next_id=max((positive(r[0]) for r in rows),default=0)+1
+    new=[next_id]+[""]*(len(HEADERS[i])-1)
+    if i==0: new[3]="通常"
+    put(i,rows+[tuple(new)])
+    doc().CurrentController.select(sheet(i+1).getCellByPosition(1,7+len(rows)))
+
+@action
+def register_visit(*args):
+    guard();ensure_saved();calc()
+    if cell(0,"B11").String not in ("可能","可能（看取り）"): raise ValueError("予約不可: "+cell(0,"B11").String)
+    rows=raw_rows(3)
+    if len(rows)>=LIMITS[3]: raise ValueError("予約行数上限")
+    relation=text(cell(0,"H10").String)
+    if relation not in tuple(r[0] for r in cell(0,"T40:T51").getDataArray()): raise ValueError("続柄をリストから選択してください。")
+    row=(max((positive(r[0]) for r in rows),default=0)+1,positive(cell(0,"L6").Value),
+         cell(0,"B10").Value,cell(0,"D10").Value,cell(0,"F10").Value,cell(0,"F6").String,
+         relation,positive(cell(0,"J10").Value),"予約済み")
+    try:
+        put(3,rows+[row]);write(3)
+    except Exception:
+        put(3,rows);raise
+    refresh_next();notify("予約登録完了")
+
+@action
+def update_visit(*args):
+    guard();ensure_saved()
+    rid=positive(cell(0,"B13").Value);resident=positive(cell(0,"L6").Value);target=cell(0,"D13").String
+    rows=raw_rows(3);new=list(rows)
+    for pos,r in enumerate(rows):
+        if positive(r[0])==rid:
+            if positive(r[1])!=resident or r[8]!="予約済み": raise ValueError("対象者・予約状態を確認してください。")
+            if target not in ("取消","実施済み","来訪なし"): raise ValueError("変更状態不正")
+            if target!="取消" and r[2]>(date.today()-EPOCH).days: raise ValueError("未来の面会は実績確定できません。")
+            new[pos]=r[:8]+(target,);break
+    else: raise ValueError("予約ID不明")
+    try: put(3,new);write(3)
+    except Exception: put(3,rows);raise
+    cell(0,"B13").String="";refresh_next();notify("予約状態更新完了")
+
+@action
+def select_slot(*args):
+    selection=doc().CurrentController.getSelection()
+    row=selection.getRangeAddress().StartRow if hasattr(selection,"getRangeAddress") else selection.getCellAddress().Row
+    if not 39<=row<=238 or not sheet(0).getCellByPosition(0,row).String: raise ValueError("基本時間枠の行を選択してください。")
+    cell(0,"D10").Value=sheet(0).getCellByPosition(1,row).Value
+    cell(0,"F10").Value=sheet(0).getCellByPosition(2,row).Value
+    calc()
+
+def clear_next():
+    for a in ("L5","M5","N5","P5","Q5","R5"): cell(0,a).String=""
+
+def set_next(message):
+    if cell(0,"L6").Value>0:
+        cell(0,"L5").Value=cell(0,"L6").Value
+        cell(0,"M5").String=cell(0,"B4").String
+        cell(0,"N5").String=message
+    calc()
+
+@action
+def select_person(*args):
+    c=doc().CurrentController
+    if c.ActiveSheet.getCellByPosition(0,0).CellAddress.Sheet!=0:
+        raise ValueError("氏名検索シートで候補を選択してください。")
+    sel=c.getSelection()
+    row=sel.getRangeAddress().StartRow if hasattr(sel,"getRangeAddress") else sel.getCellAddress().Row
+    if not 16<=row<=35: raise ValueError("氏名候補の行をクリックしてください。")
+    candidate=sheet(0).getCellByPosition(11,row)
+    if candidate.Value<=0: raise ValueError("氏名候補がありません。")
+    cell(0,"L4").Value=candidate.Value
+    cell(0,"M4").String=cell(0,"B4").String
+    cell(0,"O4").String=cell(0,"B4").String
+    cell(0,"B13").String=""
+    refresh_next()
+
+def date_serial(d): return (d-EPOCH).days
+
+def fmt_time(t):
+    m=round(t*1440)
+    return f"{m//60:02d}:{m%60:02d}"
+
+@action
+def next_available(*args):
+    search_next(True)
+
+def refresh_next():
+    clear_next();calc()
+    if cell(0,"L6").Value>0:search_next(False)
+
+def home_changed(*args):
+    if _busy or cell(0,"B3").String!="READY":return
+    if cell(0,"B4").String==cell(0,"O4").String:return
+    _name_changed()
+
+@action
+def _name_changed(*args):
+    query=cell(0,"B4").String
+    cell(0,"O4").String=query
+    cell(0,"L4").String="";cell(0,"M4").String=""
+    cell(0,"B13").String=""
+    refresh_next()
+
+def search_next(apply):
+    clear_next();calc()
+    if cell(0,"L6").Value<=0:
+        raise ValueError("対象者を選択してください。")
+    global_reason=cell(0,"L7").String
+    if global_reason:
+        set_next(global_reason);return
+    original=[cell(0,a).Formula for a in ("B10","D10","F10")]
+    found=False
+    try:
+        today=date_serial(date.today())
+        earliest=max(today,int(cell(0,"H7").Value))
+        for day in range(earliest,int(cell(0,"U5").Value)):
+            cell(0,"B10").Value=day
+            calc()
+            rows=cell(0,"A40:F239").getDataArray()
+            candidates=[(r[1],r[2]) for r in rows if r[0]!="" and r[4]=="可能"]
+            if not candidates: continue
+            start,end=min(candidates)
+            cell(0,"D10").Value=start;cell(0,"F10").Value=end;calc()
+            if cell(0,"B11").String!="可能": continue
+            found=True
+            for a,v in zip(("P5","Q5","R5"),(day,start,end)):cell(0,a).Value=v
+            set_next(f"{(EPOCH+timedelta(days=day)).isoformat()} {fmt_time(start)}～{fmt_time(end)}")
+            return
+        set_next("1か月以内に予約可能枠なし")
+    finally:
+        if not found or not apply:
+            for a,v in zip(("B10","D10","F10"),original):cell(0,a).Formula=v
+            calc()
+
+def home(*args): doc().CurrentController.setActiveSheet(sheet(0))
+def people(*args): doc().CurrentController.setActiveSheet(sheet(1))
+def schedule(*args): doc().CurrentController.setActiveSheet(sheet(2))
+def policy(*args): doc().CurrentController.setActiveSheet(sheet(3))
+def reservations(*args): doc().CurrentController.setActiveSheet(sheet(4))
+
+def calendar_view(*args):
+    doc().CurrentController.setActiveSheet(sheet(5))
+
+def month_view(*args):
+    s=sheet(6)
+    count=int(cell(5,"F3").Value)
+    doc().CurrentController.setActiveSheet(s)
+    try:
+        s.setPrintAreas((s.getCellRangeByName(f"A1:H{7+max(0,min(3000,count))}").getRangeAddress(),))
+    except Exception as exc:
+        notify("印刷範囲の更新に失敗しました。印刷範囲を確認してください: "+str(exc),True)
+
+g_exportedScripts=(home_changed,select_person,next_available,load_all,save_current,add_current,register_visit,update_visit,select_slot,home,people,schedule,policy,reservations,calendar_view,month_view)
