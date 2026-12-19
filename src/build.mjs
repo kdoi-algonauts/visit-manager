@@ -376,7 +376,7 @@ console.log((await w.inspect({kind:'table',range:'月間予約一覧!A7:H12',inc
 console.log((await w.inspect({kind:'table',range:'氏名検索!A40:F46',include:'values',tableMaxRows:7,tableMaxCols:6})).ndjson);
 console.log("error scan",(await w.inspect({kind:"match",searchTerm:"#REF!|#DIV/0!|#VALUE!|#NAME\\?|#N/A|#NUM!|#NULL!",options:{useRegex:true,maxResults:10}})).ndjson);
 for(const [s,r,n] of [[guide,'A1:F23','guide'],[ui,'A1:K22','main'],[cal,'A1:G30','calendar'],[month,'A1:H13','month-list'],[ui,'A38:K47','slots'],[people,'A1:E15','resident'],[schedule,'A1:I17','schedule'],[policy,'A1:D12','policy'],[visits,'A1:J15','reservations']]){
- const image=await w.render({sheetName:s.name,range:r,scale:1,format:'png'});await fs.writeFile(path.join(root,'../v0110-'+n+'.png'),new Uint8Array(await image.arrayBuffer()));
+ const image=await w.render({sheetName:s.name,range:r,scale:1,format:'png'});await fs.writeFile(path.join(root,'../v0150-'+n+'.png'),new Uint8Array(await image.arrayBuffer()));
 }
 if(process.env.VISIT_TEST_SAMPLE==='1'){
 cell(guide,'B4','佐藤');w.recalculate();console.log("single-name",ui.getRange('L6').values,ui.getRange('D6').values);

@@ -147,14 +147,19 @@ def configure(d):
     sh[6].setPrintTitleRows(True)
     for s in sh:s.protect("")
     uno.invoke(d.Events,"replaceByName",("OnLoad",uno.Any("[]com.sun.star.beans.PropertyValue",(prop("EventType","Script"),prop("Script",uri("open_app"))))))
-    uno.invoke(d.Events,"replaceByName",("OnPrepareUnload",uno.Any("[]com.sun.star.beans.PropertyValue",(prop("EventType","Script"),prop("Script",uri("close_app"))))))
-    sh[7].getCellRangeByName("A24").String="バックアップ"
+    try:
+        uno.invoke(d.Events,"replaceByName",("OnPrepareUnload",uno.Any("[]com.sun.star.beans.PropertyValue",(prop("EventType","Script"),prop("Script",uri("close_app"))))))
+    except Exception as exc:print("Warning: close backup event unavailable; save-time export remains enabled:",exc)
+    for r in (0,23,24,25):sh[7].Rows.getByIndex(r).Height=700
+    button(7,"A24","バックアップ出力","manual_backup")
     sh[7].getCellRangeByName("B24:F24").merge(True)
     sh[7].getCellRangeByName("B24").String="未出力"
     button(7,"A25:B25","日時変更 / 中止","start_change")
     sh[7].getCellRangeByName("C25:F25").merge(True)
     sh[7].getCellRangeByName("X4").Value=0
     sh[7].Columns.getByIndex(23).IsVisible=False
+    sh[7].getCellRangeByName("A26:F26").merge(True)
+    sh[7].getCellRangeByName("A26").Formula="""=IF(COUNTA('予約管理'.A8:A3007)>=2400;"予約DBが80%以上です。管理者へ連絡してください。";"")"""
     try:
         sheet_events=sh[7].getEvents()
         if not sheet_events.hasByName("OnChange"): raise RuntimeError(str(sheet_events.getElementNames()))
@@ -182,6 +187,8 @@ def embed():
         z.write(ROOT/"src/lo_adapter.py","Scripts/python/lo_adapter.py",compress_type=zipfile.ZIP_DEFLATED)
     os.replace(tmp,OUT)
 def main():
+    global OUT
+    final_out=OUT
     started=time.monotonic()
     with tempfile.TemporaryDirectory() as t:
         name="visit"+str(os.getpid())
@@ -201,12 +208,17 @@ def main():
             d=desktop.loadComponentFromURL(uno.systemPathToFileUrl(str(template)),"_blank",0,(prop("Hidden",True),prop("MacroExecutionMode",0)))
             if d is None:raise RuntimeError("Could not open template")
             report("Load template",phase)
+            OUT=final_out.with_name(".面会管理-build.ods")
             build(d)
             phase=time.monotonic()
             d.close(True);d=None;embed()
+            os.replace(OUT,final_out);OUT=final_out
             report("Close and embed macro",phase)
             print("Built",OUT,flush=True)
         finally:
+            if OUT!=final_out:
+                try:OUT.unlink(missing_ok=True)
+                finally:OUT=final_out
             if d is not None:
                 try:d.close(True)
                 except Exception:

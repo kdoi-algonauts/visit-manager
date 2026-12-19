@@ -325,7 +325,7 @@ Private Sub SaveDb(ByVal n As Long)
         If ReadText(DbPath(j)) <> diskSnapshots(j) Then Err.Raise 5, , "DBが他で変更されました。再読込してください。"
     Next
     SaveDbLocked n
-    diskSnapshots(n) = ReadText(DbPath(n))
+    diskSnapshots(n) = snapshots(n)
     BackupNow
     ReleaseDbLock
     Exit Sub
@@ -359,6 +359,14 @@ Public Sub SaveCurrent()
     Dim n As Long
     n = CurrentSheetNumber()
     If n < 2 Or n > 4 Then Exit Sub
+    If n = 2 Then
+        Dim i As Long
+        For i = 8 To LastRow(5)
+            If W(5).Cells(i, 1).Value2 <> "" Then
+                If Application.CountIf(W(2).Range("A8:A507"), W(5).Cells(i, 2).Value2) <> 1 Then Err.Raise 5, , "予約履歴のある入居者IDを削除できません。"
+            End If
+        Next
+    End If
     If Not WarnSettings(n) Then Exit Sub
     SaveDb n
     If n = 2 Then
@@ -471,6 +479,7 @@ Public Sub UpdateVisitStatus()
     SaveDb 5
     prev = ""
     autoBusy = True
+    ClearChange
     W(8).Range("B9:F9").ClearContents
     W(8).Range("B10").Value2 = "取消"
     ClearDraft
@@ -738,11 +747,11 @@ Public Sub BackupNow()
     Next
     For Each a In visits
         If Not names.Exists(a(2)) Then Err.Raise 5, , "Unknown resident in reservation."
-        If a(10) = "completed" And CDate(a(4)) <= Date Then
+        If a(10) = "completed" And CDate(Decode(5, 4, CStr(a(4)))) <= Date Then
             If Not last.Exists(a(2)) Then last.Add a(2), a(4)
             If a(4) > last(a(2)) Then last(a(2)) = a(4)
         End If
-        If (a(10) = "booked" Or a(10) = "completed") And CDate(a(4)) >= Date And CDate(a(4)) < DateAdd("m", 1, Date) Then
+        If (a(10) = "booked" Or a(10) = "completed") And CDate(Decode(5, 4, CStr(a(4)))) >= Date And CDate(Decode(5, 4, CStr(a(4)))) < DateAdd("m", 1, Date) Then
             key = a(4)
             If Not counts.Exists(key) Then counts.Add key, 0
             counts(key) = counts(key) + 1
@@ -787,6 +796,7 @@ Public Sub BackupNow()
                         c.Cells(i, col).Value2 = label: i = i + 1
                     End If
                 Next
+                If i > rr + 2 Then c.Range(c.Cells(rr + 1, col), c.Cells(i - 1, col)).Sort Key1:=c.Cells(rr + 1, col), Order1:=xlAscending, Header:=xlNo
             End If
         Next
         c.Range(c.Cells(rr, 1), c.Cells(rr, 7)).Interior.Color = RGB(231, 239, 242)
@@ -799,15 +809,15 @@ Public Sub BackupNow()
     SnapshotHeader v, 3, Array("予約ID", "日付", "開始", "終了", "氏名", "所属", "続柄", "人数", "状態")
     vr = 4
     For Each a In visits
-        If CDate(a(4)) >= Date And (a(10) = "booked" Or (a(10) = "completed" And CDate(a(4)) < finish)) Then
-            v.Cells(vr, 1) = CLng(a(1)): v.Cells(vr, 2) = CDbl(CDate(a(4)))
+        If CDate(Decode(5, 4, CStr(a(4)))) >= Date And (a(10) = "booked" Or (a(10) = "completed" And CDate(Decode(5, 4, CStr(a(4)))) < finish)) Then
+            v.Cells(vr, 1) = CLng(a(1)): v.Cells(vr, 2) = CDbl(CDate(Decode(5, 4, CStr(a(4)))))
             v.Cells(vr, 3) = Decode(5, 5, CStr(a(5))): v.Cells(vr, 4) = Decode(5, 6, CStr(a(6)))
             v.Cells(vr, 5) = names(a(2)): v.Cells(vr, 6) = a(7): v.Cells(vr, 7) = a(8)
             v.Cells(vr, 8) = CLng(a(9)): v.Cells(vr, 9) = StatusText(CStr(a(10)), True)
             vr = vr + 1
         End If
     Next
-    If vr > 4 Then v.Range("A3:I" & vr - 1).Sort Key1:=v.Range("B4"), Order1:=xlAscending, Key2:=v.Range("C4"), Order2:=xlAscending, Header:=xlYes
+    If vr > 4 Then v.Range("A3:I" & (vr - 1)).Sort Key1:=v.Range("B4"), Order1:=xlAscending, Key2:=v.Range("C4"), Order2:=xlAscending, Header:=xlYes
     v.Columns("B").NumberFormat = "yyyy-mm-dd": v.Columns("C:D").NumberFormat = "[h]:mm"
     v.Columns("A:I").AutoFit: v.Columns("E").ColumnWidth = 25
     p.Cells(1, 1) = "入居者一覧"
@@ -833,8 +843,12 @@ Public Sub BackupNow()
     b.SaveAs tmp, xlOpenXMLWorkbook
     b.Close False: Set b = Nothing
     If FileLen(tmp) = 0 Then Err.Raise 5, , "Empty XLSX."
+    Set b = Workbooks.Open(Filename:=tmp, UpdateLinks:=0, ReadOnly:=True)
+    If b.Worksheets.Count <> 4 Then Err.Raise 5, , "Backup workbook verification failed."
+    b.Close False: Set b = Nothing
     FileCopy tmp, daily & "\面会予定.xlsx"
     If MoveFileExW(StrPtr(tmp), StrPtr(root & "\面会予定_最新.xlsx"), 9) = 0 Then Err.Raise 5, , "Backup replace failed."
+    PruneDaily root & "\daily"
     Application.DisplayAlerts = oldAlerts
     W(8).Range("B24").Value2 = "バックアップ更新: " & Format$(Now, "mm/dd hh:nn")
     ReleaseDbLock
@@ -864,12 +878,13 @@ Public Sub ShowToday()
                 hit = Application.Match(x(r, 2), W(2).Range("A8:A507"), 0)
                 If IsError(hit) Then Err.Raise 5, , "Unknown resident."
                 a = Array(x(r, 1), x(r, 4), x(r, 5), x(r, 6), W(2).Cells(hit + 7, 2).Value2, x(r, 7), x(r, 8), x(r, 9), x(r, 10))
-                sh.Range(sh.Cells(dest, 1), sh.Cells(dest, 9)).Value2 = a
+                Dim j As Long
+                For j = 0 To 8: sh.Cells(dest, j + 1).Value2 = a(j): Next
                 dest = dest + 1
             End If
         End If
     Next
-    If dest > 8 Then sh.Range("A7:I" & dest - 1).Sort Key1:=sh.Range("B8"), Order1:=xlAscending, Key2:=sh.Range("C8"), Order2:=xlAscending, Header:=xlYes
+    If dest > 8 Then sh.Range("A7:I" & (dest - 1)).Sort Key1:=sh.Range("B8"), Order1:=xlAscending, Key2:=sh.Range("C8"), Order2:=xlAscending, Header:=xlYes
     sh.Range("A4").Value2 = "表示件数: " & dest - 8
     sh.Activate
     Exit Sub
@@ -920,7 +935,11 @@ End Sub
 Private Sub ReleaseDbLock()
     If lockDepth <= 0 Then Exit Sub
     lockDepth = lockDepth - 1
-    If lockDepth = 0 Then RmDir ThisWorkbook.Path & "\db\.visit-write-lock"
+    If lockDepth = 0 Then
+        On Error Resume Next
+        RmDir ThisWorkbook.Path & "\db\.visit-write-lock"
+        If Err.Number <> 0 Then MsgBox "DBロック解除失敗。管理者へ連絡してください。", vbExclamation
+    End If
 End Sub
 Private Sub ClearChange()
     W(8).Range("X4").Value2 = 0
@@ -965,3 +984,34 @@ Private Function WarnSettings(ByVal n As Long) As Boolean
     WarnSettings = True
     If cnt > 0 Then WarnSettings = (MsgBox("影響確認が必要な既存予約 " & cnt & " 件。自動取消は行いません。保存しますか？", vbYesNo + vbDefaultButton2) = vbYes)
 End Function
+
+Private Sub PruneDaily(ByVal path As String)
+    ' Keep latest successful snapshot per day, 30 days. Never touch unrelated folders.
+    On Error GoTo Warn
+    Dim fs As Object, folder As Object, days As Object, key As Variant, f As Object, drop As New Collection
+    Set fs = CreateObject("Scripting.FileSystemObject")
+    Set days = CreateObject("Scripting.Dictionary")
+    Set folder = fs.GetFolder(path)
+    For Each f In folder.SubFolders
+        If f.Name Like "########_######_#*" And fs.FileExists(f.Path & "\面会予定.xlsx") Then
+            key = Left$(f.Name, 8)
+            If Not days.Exists(key) Then
+                days.Add key, f.Path
+            ElseIf f.Path > days(key) Then
+                drop.Add days(key)
+                days(key) = f.Path
+            Else
+                drop.Add f.Path
+            End If
+        End If
+    Next
+    For Each key In days.Keys
+        If CStr(key) < Format$(Date - 29, "yyyymmdd") Then drop.Add days(key)
+    Next
+    For Each key In drop
+        fs.DeleteFolder CStr(key), True
+    Next
+    Exit Sub
+Warn:
+    Debug.Print "Snapshot retention warning: " & Err.Description
+End Sub

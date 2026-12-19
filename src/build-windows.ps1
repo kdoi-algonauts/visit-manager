@@ -8,6 +8,7 @@ $excel = $null; $book = $null
 try {
     $excel = New-Object -ComObject Excel.Application
     $excel.Visible = $false; $excel.DisplayAlerts = $false; $excel.AutomationSecurity = 3
+    $excel.ScreenUpdating = $false; $excel.EnableEvents = $false
     $book = $excel.Workbooks.Open($template)
     $project = $book.VBProject
     $module = $project.VBComponents.Add(1)
@@ -24,11 +25,23 @@ try {
     $guide = $book.Worksheets.Item('受付')
     $today = $book.Worksheets.Add([Type]::Missing, $guide)
     $today.Name = "本日の予定"
+    $excel.Calculation = -4135
     $formulas = Get-Content -Raw -Encoding UTF8 (Join-Path $PSScriptRoot 'formulas.json') | ConvertFrom-Json
     foreach($sheetEntry in $formulas.PSObject.Properties) {
         $target = $book.Worksheets.Item($sheetEntry.Name)
-        foreach($formula in $sheetEntry.Value.PSObject.Properties) {
-            $target.Range($formula.Name).Formula = $formula.Value
+        $groups = $sheetEntry.Value.PSObject.Properties | Group-Object { $_.Name -replace '[0-9]+$','' }
+        foreach($group in $groups) {
+            $entries = @($group.Group | Sort-Object { [int]($_.Name -replace '^[A-Z]+','') })
+            $i = 0
+            while($i -lt $entries.Count) {
+                $j = $i + 1
+                while($j -lt $entries.Count -and [int]($entries[$j].Name -replace '^[A-Z]+','') -eq (1 + [int]($entries[$j-1].Name -replace '^[A-Z]+',''))) {$j++}
+                $length = $j-$i
+                $arr = New-Object 'object[,]' $length,1
+                for($k=0;$k -lt $length;$k++) {$arr[$k,0]=$entries[$i+$k].Value}
+                $target.Range($entries[$i].Name+':'+$entries[$j-1].Name).Formula = $arr
+                $i=$j
+            }
         }
     }
     $people.Range('F8:F507').FillDown()
@@ -108,17 +121,21 @@ try {
     foreach($entry in @(@($guide,'B9'),@($guide,'B10'),@($guide,'B16'),@($guide,'B20'),@($people,'D8:D507'),@($people,'E8:E507'),@($schedule,'C8:C207'),@($schedule,'F8:F207'),@($schedule,'G8:G207'))) {
         $entry[0].Range($entry[1]).Validation.ShowError = $true
     }
-    $guide.Range("A24").Value2 = "バックアップ"
+    $guide.Range("A1:F1,A24:F26").RowHeight = 26
+    Add-Button $guide "A24" "バックアップ出力" "BackupNow"
     $guide.Range("B24:F24").Merge()
     $guide.Range("B24").Value2 = "未出力"
     Add-Button $guide "A25:B25" "日時変更 / 中止" "StartChange"
     $guide.Range("C25:F25").Merge()
     $guide.Range("X4").Value2 = 0
     $guide.Range("X:X").EntireColumn.Hidden = $true
+    $guide.Range("A26:F26").Merge()
+    $guide.Range("A26").Formula = '=IF(COUNTA(''予約管理''!A8:A3007)>=2400,"予約DBが80%以上です。管理者へ連絡してください。","")'
     foreach($sheet in @($home,$people,$schedule,$policy,$reservations,$cal,$month,$guide,$today)) {$sheet.Protect()}
     $guide.Activate()
     $home.Visible = 0
     $excel.ActiveWindow.Zoom = 100
+    $excel.Calculation = -4105; $excel.CalculateFull(); $excel.EnableEvents = $true
     $book.SaveAs($output,52); $book.Close($false); $book = $null
     Write-Host "Built: $output"
 } finally {

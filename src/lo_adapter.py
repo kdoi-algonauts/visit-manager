@@ -15,12 +15,12 @@ import tempfile
 import uno
 
 SHEET_NAMES = ("氏名検索","入居者管理","日時管理","制約設定","予約管理","月間カレンダー","月間予約一覧","受付","本日の予定")
-NAMES = ("resident_master", "visit_schedule", "visit_policy", "visit_reservations")
+NAMES = ('resident_master', 'visit_schedule', 'visit_policy', 'visit_reservations')
 HEADERS = (
-    ("id","name","name_romaji","affiliation","status"),
-    ("id","date","day_of_week","start_time","end_time","affiliation","rule_type","capacity","description"),
-    ("key","value","description"),
-    ("id","resident_id","name","date","start_time","end_time","affiliation_at_booking","relationship","visitors_count","status"),
+    ('id', 'name', 'name_romaji', 'affiliation', 'status'),
+    ('id', 'date', 'day_of_week', 'start_time', 'end_time', 'affiliation', 'rule_type', 'capacity', 'description'),
+    ('key', 'value', 'description'),
+    ('id', 'resident_id', 'name', 'date', 'start_time', 'end_time', 'affiliation_at_booking', 'relationship', 'visitors_count', 'status'),
 )
 LIMITS = (500, 200, 13, 3000)
 RESIDENT = {"alive":"通常","end_of_life":"看取り","hospitalized":"入院中","discharged":"退所済み","deceased":"死亡"}
@@ -161,7 +161,9 @@ def db_lock():
     try:yield
     finally:
         _lock_depth-=1
-        if outer:lock.rmdir()
+        if outer:
+            try:lock.rmdir()
+            except OSError as exc:print("DBロック解除失敗:",exc)
 
 def fingerprint():
     return tuple(db_path(i).read_bytes() for i in range(4))
@@ -171,8 +173,8 @@ def write(i):
     with db_lock():
         if _baseline is None or fingerprint()!=_baseline:
             raise ValueError("DBが他で変更されました。再読込してから操作してください。")
-        _write_locked(i)
-        _baseline=fingerprint()
+        committed=_write_locked(i)
+        _baseline=tuple(committed if j==i else data for j,data in enumerate(_baseline))
         backup_now()
 
 def _write_locked(i):
@@ -188,7 +190,10 @@ def _write_locked(i):
     try:
         with os.fdopen(fd,"w",encoding="utf-8-sig",newline="") as f:
             w=csv.writer(f);w.writerow(HEADERS[i]);w.writerows(rows)
+            f.flush();os.fsync(f.fileno())
+        committed=Path(tmp).read_bytes()
         os.replace(tmp,p)
+        return committed
     finally:
         if os.path.exists(tmp): os.remove(tmp)
 
@@ -276,12 +281,14 @@ def export_emergency(rows, target, now):
     finally:out.close(True)
 
 def backup_now():
-    if doc().isReadonly() or cell(0,"B3").String!="READY":return
     try:
+        if doc().isReadonly() or cell(0,"B3").String!="READY":return
         with db_lock():_backup_locked()
     except Exception as exc:
-        try:cell(7,"B24").String="バックアップ更新失敗（CSVとは別）"
-        finally:notify("バックアップ更新失敗。直前のCSV保存結果とは別です: "+str(exc),True)
+        try:
+            cell(7,"B24").String="バックアップ更新失敗（CSVとは別）"
+            notify("バックアップ更新失敗。直前のCSV保存結果とは別です: "+str(exc),True)
+        except Exception as warning:print("Backup warning:",exc,warning)
 
 def _backup_locked():
         rows=persisted_rows();now=datetime.now()
@@ -302,9 +309,9 @@ def _backup_locked():
         # Retain the latest successful snapshot for each of the last 30 days.
         seen=set()
         for p in sorted((root/"daily").iterdir(),reverse=True):
-            if not p.is_dir() or not p.name[:8].isdigit() or not (p/"面会予定.xlsx").is_file():continue
+            if not p.is_dir() or p.is_symlink() or len(p.name.split("_"))!=3 or not all(t.isdigit() for t in p.name.split("_")) or len(p.name[:8])!=8 or not (p/"面会予定.xlsx").is_file():continue
             day=p.name[:8]
-            if day in seen or len(seen)>=30:shutil.rmtree(p)
+            if day in seen or day<(now.date()-timedelta(days=29)).strftime("%Y%m%d"):shutil.rmtree(p)
             else:seen.add(day)
         cell(7,"B24").String="バックアップ更新: "+now.strftime("%m/%d %H:%M")
 
@@ -434,6 +441,7 @@ def load_core():
         refresh_next()
         backup_now()
     except Exception:
+        _baseline=None
         cell(0,"B3").String="ERROR"
         raise
 
@@ -451,6 +459,9 @@ def save_current(*args):
     i=SHEET_NAMES.index(doc().CurrentController.ActiveSheet.Name)-1
     if i not in (0,1,2): raise ValueError("編集用DBシートを選択してください。")
     if i in (0,1,2):
+        if i==0:
+            ids={r[0] for r in raw_rows(0)}
+            if any(r[1] not in ids for r in raw_rows(3)):raise ValueError("予約履歴のある入居者IDを削除できません。")
         warnings=change_warnings(i,raw_rows(i),raw_rows(0),raw_rows(3))
         if warnings and not confirm("既存予約への影響を確認してください:\n"+"\n".join(warnings[:10])+"\n保存しますか？"):return
     write(i)
@@ -480,8 +491,8 @@ def register_visit(*args):
     change_id=int(cell(7,"X4").Value)
     if change_id:
         old=next((r for r in rows if r[0]==change_id and r[1]==cell(0,"L6").Value and r[9]=="予約済み"),None)
-        if old is None:raise ValueError("変更元予約が無効です。")
-    if len(rows)>=LIMITS[3]: raise ValueError("予約行数上限")
+        if old is None or old[3]<date_serial(date.today()):raise ValueError("変更元予約が無効です。")
+    if len(rows)>=LIMITS[3]: raise ValueError("予約行数上限。管理者へ連絡してください。")
     relation=text(cell(0,"H10").String)
     if relation not in tuple(r[0] for r in cell(0,"T40:T51").getDataArray()): raise ValueError("続柄をリストから選択してください。")
     row=(max((positive(r[0]) for r in rows),default=0)+1,positive(cell(0,"L6").Value),text(cell(0,"D6").String),
@@ -509,7 +520,7 @@ def update_visit(*args):
     if not confirm(f"{cell(0,'D6').String} の予約 {input_cell('B13').String} を {target} に変更しますか？"):return
     try: put(3,new);write(3)
     except Exception: put(3,rows);raise
-    input_cell("B13").String="";input_cell("D13").String="取消";clear_draft();refresh_next();notify("予約状態更新完了")
+    clear_change();input_cell("B13").String="";input_cell("D13").String="取消";clear_draft();refresh_next();notify("予約状態更新完了")
 
 def clear_next():
     for a in ("L5","M5","N5","P5","Q5","R5"): cell(0,a).String=""
@@ -727,4 +738,7 @@ def start_change(*args):
     cell(7,"C25").String="日時変更中: 元の予約は確定まで維持"
     clear_draft();refresh_next()
 
-g_exportedScripts=(start_change,today_view,today_completed,today_no_show,close_app,open_app,guide,calendar_all,home_changed,next_available,load_all,save_current,add_current,register_visit,update_visit,home,people,schedule,policy,reservations,calendar_view,month_view)
+@action
+def manual_backup(*args):backup_now()
+
+g_exportedScripts=(manual_backup,start_change,today_view,today_completed,today_no_show,close_app,open_app,guide,calendar_all,home_changed,next_available,load_all,save_current,add_current,register_visit,update_visit,home,people,schedule,policy,reservations,calendar_view,month_view)
