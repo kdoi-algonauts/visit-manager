@@ -28,7 +28,7 @@ class Region:
 class NextTests(unittest.TestCase):
     def run_search(self,reason="",available=True,horizon_offset=2,apply=True):
         today=a.date_serial(date.today())
-        cells={k:Cell(v) for k,v in {"U5":today+30,"L6":6,"B4":"佐藤","H7":today+horizon_offset,"L7":reason,"B10":"=TODAY()","D10":"", "F10":"","B11":"可能","L5":"","M5":"","N5":""}.items()}
+        cells={k:Cell(v) for k,v in {"U5":today+30,"L6":6,"B4":"佐藤","H7":today+horizon_offset,"L7":reason,"B10":"=TODAY()","SLOT":"", "W41":"09:36～10:48","B11":"可能","L5":"","M5":"","N5":""}.items()}
         checked=[]
         def get_rows():
             day=cells["B10"].Value;checked.append(day)
@@ -41,13 +41,13 @@ class NextTests(unittest.TestCase):
         return cells,checked,today
     def test_earliest_allowed_date_and_time(self):
         c,days,today=self.run_search()
-        self.assertEqual(days,[today+2]);self.assertEqual(c["D10"].Value,.4)
+        self.assertEqual(days,[today+2]);self.assertEqual(c["SLOT"].String,"09:36～10:48")
         self.assertEqual(c["B10"].Value,today+2);self.assertIn("09:36",c["N5"].String);self.assertEqual(c["P5"].Value,today+2)
     def test_automatic_search_preserves_booking_input(self):
         c,days,today=self.run_search(apply=False)
         self.assertEqual(days,[today+2])
         self.assertEqual(c["B10"].Formula,"=TODAY()")
-        self.assertEqual(c["D10"].Formula,"")
+        self.assertEqual(c["SLOT"].Formula,"")
         self.assertIn("09:36",c["N5"].String)
     def test_future_reservation_blocks(self):
         c,days,_=self.run_search("未来予約あり")

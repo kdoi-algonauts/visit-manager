@@ -37,7 +37,7 @@ def cell(n, a):
     return sheet(n).getCellRangeByName(a)
 
 def input_cell(a):
-    return cell(7, {"D10":"B11", "F10":"B12", "H10":"B13", "J10":"B14", "B13":"B19", "D13":"B20"}.get(a,a))
+    return cell(7, {"B10":"B15", "SLOT":"B16", "D10":"B17", "F10":"B18", "H10":"B20", "J10":"B21", "B13":"B9", "D13":"B10"}.get(a,a))
 
 def db_path(i):
     url = doc().URL
@@ -185,6 +185,51 @@ def notify(message,error=False):
     except Exception:
         print(message)
 
+def confirm(message):
+    win=doc().CurrentController.Frame.ContainerWindow
+    toolkit=win.getToolkit()
+    buttons=uno.getConstantByName("com.sun.star.awt.MessageBoxButtons.BUTTONS_YES_NO") | uno.getConstantByName("com.sun.star.awt.MessageBoxButtons.DEFAULT_BUTTON_NO")
+    box=toolkit.createMessageBox(win,uno.Enum("com.sun.star.awt.MessageBoxType","QUERYBOX"),buttons,"面会管理",str(message))
+    return box.execute()==uno.getConstantByName("com.sun.star.awt.MessageBoxResults.YES")
+
+# The spreadsheet owns all decision flags; this mapping only controls layout.
+UI_GROUPS=(("V5",6,7),("V6",8,11),("V5",12,12),("V7",13,15),("V11",16,16),("V8",17,18),("V7",19,19),("V9",20,22),("V10",23,23))
+UI_BUTTONS={"calendar_view":("V5","E6:F6"),"update_visit":("V6","B11:F11"),"next_available":("V7","E13:F13"),"register_visit":("V10","B23:F23")}
+
+def refresh_ui():
+    calc()
+    s=sheet(7)
+    flags={flag:cell(7,flag).Value==1 for flag,_,_ in UI_GROUPS}
+    if flags["V6"] and cell(0,"B7").Value+cell(0,"F7").Value==1 and not input_cell("B13").String:
+        input_cell("B13").String=cell(7,"N40").String
+    for flag,first,last in UI_GROUPS:
+        for row in range(first-1,last):
+            obj=s.Rows.getByIndex(row)
+            if obj.IsVisible!=flags[flag]:obj.IsVisible=flags[flag]
+    # Calc form controls may not automatically follow hidden rows. Position
+    # visible controls using their current cell bounds; collapse and disable
+    # controls on hidden rows instead of leaving floating clickable buttons.
+    page=s.DrawPage
+    for i in range(page.Count):
+        shape=page.getByIndex(i)
+        model=getattr(shape,"Control",None)
+        if model is None or model.Name not in UI_BUTTONS:continue
+        flag,addr=UI_BUTTONS[model.Name];shown=flags[flag]
+        rng=s.getCellRangeByName(addr)
+        model.Enabled=shown
+        try:
+            props=shape.getPropertySetInfo()
+            if props.hasPropertyByName("Visible"):shape.setPropertyValue("Visible",shown)
+            model_props=model.getPropertySetInfo()
+            if model_props.hasPropertyByName("EnableVisible"):model.setPropertyValue("EnableVisible",shown)
+            shape.Position=rng.Position
+            size=rng.Size
+            if not shown:size.Width=1;size.Height=1
+            shape.Size=size
+        except Exception as exc:print("Button layout warning:",model.Name,exc)
+    snapshot=cell(7,"V12");date_value=input_cell("B10").Value
+    if snapshot.Value!=date_value:snapshot.Value=date_value
+
 _busy=False
 def action(fn):
     @wraps(fn)
@@ -198,7 +243,10 @@ def action(fn):
         except Exception as exc:
             notify(str(exc),True)
         finally:
-            try:protect_all()
+            try:
+                try:refresh_ui()
+                except Exception as exc:print("UI refresh warning:",exc)
+                protect_all()
             finally:_busy=False
     return wrapped
 
@@ -218,7 +266,7 @@ def policy_lists():
 
 def load_core():
     cell(0,"B3").String="LOADING"
-    cell(0,"L4").String="";cell(0,"M4").String="";cell(0,"N4").String="";input_cell("B13").String="";cell(0,"O4").String=input_cell("B4").String;clear_next()
+    cell(0,"L4").String="";cell(0,"M4").String="";cell(0,"N4").String="";input_cell("B13").String="";input_cell("B4").String="";cell(0,"O4").String="";clear_draft();input_cell("B10").Formula="=TODAY()";clear_next()
     try:
         allrows=[read_rows(i) for i in range(4)]
         for i,rows in enumerate(allrows):
@@ -281,7 +329,7 @@ def register_visit(*args):
         put(3,rows+[row]);write(3)
     except Exception:
         put(3,rows);raise
-    refresh_next();notify("予約登録完了")
+    clear_draft();refresh_next();notify("予約登録完了")
 
 @action
 def update_visit(*args):
@@ -295,23 +343,10 @@ def update_visit(*args):
             if target!="取消" and r[2]>(date.today()-EPOCH).days: raise ValueError("未来の面会は実績確定できません。")
             new[pos]=r[:8]+(target,);break
     else: raise ValueError("予約ID不明")
+    if not confirm(f"{cell(0,'D6').String} の予約 {input_cell('B13').String} を {target} に変更しますか？"):return
     try: put(3,new);write(3)
     except Exception: put(3,rows);raise
-    input_cell("B13").String="";refresh_next();notify("予約状態更新完了")
-
-@action
-def select_slot(*args):
-    c=doc().CurrentController
-    selection=c.getSelection()
-    row=selection.getRangeAddress().StartRow if hasattr(selection,"getRangeAddress") else selection.getCellAddress().Row
-    if c.ActiveSheet.Name!=SHEET_NAMES[7] or not 24<=row<=223: raise ValueError("基本時間枠の行を選択してください。")
-    row+=15
-    if not sheet(0).getCellByPosition(0,row).String: raise ValueError("基本時間枠がありません。")
-    input_cell("D10").Value=sheet(0).getCellByPosition(1,row).Value
-    input_cell("F10").Value=sheet(0).getCellByPosition(2,row).Value
-    calc()
-    c.select(input_cell("D10"))
-
+    input_cell("B13").String="";input_cell("D13").String="取消";clear_draft();refresh_next();notify("予約状態更新完了")
 
 def clear_next():
     for a in ("L5","M5","N5","P5","Q5","R5"): cell(0,a).String=""
@@ -341,11 +376,16 @@ def refresh_name_list():
         r.Validation=v
     except Exception as exc:print("Name list sizing warning:",exc)
 
+def clear_draft():
+    for a in ("SLOT","D10","F10","H10","J10"):input_cell(a).String=""
+
 def reset_name_input():
-    # Discard the previous person's draft, then refresh the list and candidate.
-    cell(0,"O4").String=input_cell("B4").String
+    # Discard the previous person's draft.
     input_cell("B13").String=""
-    for a in ("D10","F10","H10","J10"):input_cell(a).String=""
+    input_cell("D13").String="取消"
+    clear_draft()
+    input_cell("B10").Formula="=TODAY()"
+    cell(0,"O4").String=input_cell("B4").String
     refresh_name_list()
     refresh_next()
 
@@ -367,10 +407,16 @@ def home_changed(*args):
     if _busy or cell(0,"B3").String!="READY":return
     if input_cell("B4").String!=cell(0,"O4").String:
         _name_changed()
+    else:
+        _input_changed()
 
 @action
 def _name_changed(*args):
     reset_name_input()
+
+@action
+def _input_changed(*args):
+    if input_cell("B10").Value!=cell(7,"V12").Value:clear_draft()
 
 def search_next(apply):
     clear_next();calc()
@@ -379,7 +425,7 @@ def search_next(apply):
     global_reason=cell(0,"L7").String
     if global_reason:
         set_next(global_reason);return
-    original=[input_cell(a).Formula for a in ("B10","D10","F10")]
+    original=[input_cell(a).Formula for a in ("B10","SLOT")]
     found=False
     try:
         today=date_serial(date.today())
@@ -388,10 +434,10 @@ def search_next(apply):
             input_cell("B10").Value=day
             calc()
             rows=cell(0,"A40:F239").getDataArray()
-            candidates=[(r[1],r[2]) for r in rows if r[0]!="" and r[4]=="可能"]
+            candidates=[(r[1],r[2],i) for i,r in enumerate(rows) if r[0]!="" and r[4]=="可能"]
             if not candidates: continue
-            start,end=min(candidates)
-            input_cell("D10").Value=start;input_cell("F10").Value=end;calc()
+            start,end,i=min(candidates)
+            input_cell("SLOT").String=cell(7,"W"+str(40+i)).String;calc()
             if cell(0,"B11").String!="可能": continue
             found=True
             for a,v in zip(("P5","Q5","R5"),(day,start,end)):cell(0,a).Value=v
@@ -400,7 +446,7 @@ def search_next(apply):
         set_next("1か月以内に予約可能枠なし")
     finally:
         if not found or not apply:
-            for a,v in zip(("B10","D10","F10"),original):input_cell(a).Formula=v
+            for a,v in zip(("B10","SLOT"),original):input_cell(a).Formula=v
             calc()
 
 def guide(*args): doc().CurrentController.setActiveSheet(sheet(7))
@@ -408,7 +454,7 @@ def guide(*args): doc().CurrentController.setActiveSheet(sheet(7))
 @action
 def calendar_all(*args):
     for a in ("L4","M4","N4","O4"):cell(0,a).String=""
-    for a in ("B4","B13","D10","F10","H10","J10"):input_cell(a).String=""
+    for a in ("B4","B13","SLOT","D10","F10","H10","J10"):input_cell(a).String=""
     clear_next();calc()
     if cell(0,"B3").String=="READY":refresh_name_list()
     calendar_view()
@@ -431,4 +477,4 @@ def month_view(*args):
     except Exception as exc:
         notify("印刷範囲の更新に失敗しました。印刷範囲を確認してください: "+str(exc),True)
 
-g_exportedScripts=(open_app,guide,calendar_all,home_changed,next_available,load_all,save_current,add_current,register_visit,update_visit,select_slot,home,people,schedule,policy,reservations,calendar_view,month_view)
+g_exportedScripts=(open_app,guide,calendar_all,home_changed,next_available,load_all,save_current,add_current,register_visit,update_visit,home,people,schedule,policy,reservations,calendar_view,month_view)

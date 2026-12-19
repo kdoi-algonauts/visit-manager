@@ -22,7 +22,7 @@ class NavigationTests(unittest.TestCase):
         self.assertEqual(calls,['guide','load'])
 
     def test_all_residents_calendar_clears_selection(self):
-        cells={name:Mock(String='selected') for name in ('B4','L4','M4','N4','O4','B19','B11','B12','B13','B14','B3')}
+        cells={name:Mock(String='selected') for name in ('B4','L4','M4','N4','O4','B9','B16','B17','B18','B20','B21','B3')}
         with patch.object(a,'cell',side_effect=lambda n,addr:cells[addr]), \
              patch.object(a,'clear_next') as next_,patch.object(a,'calc'), \
              patch.object(a,'calendar_view') as view:
@@ -48,7 +48,7 @@ class NavigationTests(unittest.TestCase):
 
     def test_visible_input_address_mapping(self):
         with patch.object(a,"cell") as c:
-            for address,expected in [("B4","B4"),("D10","B11"),("F10","B12"),("H10","B13"),("J10","B14"),("B13","B19"),("D13","B20")]:
+            for address,expected in [("B4","B4"),("B10","B15"),("SLOT","B16"),("D10","B17"),("F10","B18"),("H10","B20"),("J10","B21"),("B13","B9"),("D13","B10")]:
                 a.input_cell(address)
                 c.assert_called_with(7,expected)
 

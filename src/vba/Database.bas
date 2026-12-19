@@ -282,8 +282,10 @@ Public Sub LoadAll()
     Next
     W(1).Range("B3").Value2 = "LOADING"
     W(1).Range("L4:N4").ClearContents
-    W(8).Range("B19:F19").ClearContents
-    W(1).Range("O4").Value2 = W(8).Range("B4").Value2
+    W(8).Range("B4:F4,B9:F9").ClearContents
+    ClearDraft
+    W(8).Range("B15").Formula = "=TODAY()"
+    W(1).Range("O4").ClearContents
     ClearNext
     For n = 2 To 5
         ReadDb n
@@ -299,6 +301,7 @@ Public Sub LoadAll()
 Failed:
     why = Err.Description
     W(1).Range("B3").Value2 = "ERROR"
+    RefreshUI
     MsgBox "CSV load failed: " & why, vbCritical
 End Sub
 Public Sub ReloadAll()
@@ -341,6 +344,7 @@ Public Sub SaveCurrent()
     MsgBox "DB saved.", vbInformation
     Exit Sub
 Failed:
+    autoBusy = False
     MsgBox Err.Description, vbExclamation
 End Sub
 Private Function NewRow(ByVal n As Long) As Long
@@ -393,11 +397,16 @@ Public Sub RegisterVisit()
     W(5).Cells(r, 8).Value2 = n
     W(5).Cells(r, 9).Value2 = "予約済み"
     SaveDb 5
+    r = 0
+    autoBusy = True
+    ClearDraft
     RefreshNext
-    MsgBox "Reserved.", vbInformation
+    autoBusy = False
+    MsgBox "予約登録完了", vbInformation
     Exit Sub
 Failed:
     why = Err.Description
+    autoBusy = False
     If r > 0 Then W(5).Range(W(5).Cells(r, 1), W(5).Cells(r, 9)).ClearContents
     MsgBox why, vbExclamation
 End Sub
@@ -417,26 +426,23 @@ Public Sub UpdateVisitStatus()
     st = W(1).Range("D13").Value2
     If st <> "取消" And st <> "実施済み" And st <> "来訪なし" Then Err.Raise 5, , "Invalid target status."
     If st <> "取消" And CDbl(W(5).Cells(r, 3).Value2) > CDbl(Date) Then Err.Raise 5, , "Future visit cannot be completed."
-    If MsgBox("Update reservation " & id & "?", vbYesNo) <> vbYes Then Exit Sub
+    If MsgBox(W(1).Range("D6").Value2 & " の予約 " & W(8).Range("B9").Value2 & " を " & st & " に変更しますか？", vbYesNo + vbDefaultButton2) <> vbYes Then Exit Sub
     W(5).Cells(r, 9).Value2 = st
     SaveDb 5
-    W(8).Range("B19:F19").ClearContents
+    prev = ""
+    autoBusy = True
+    W(8).Range("B9:F9").ClearContents
+    W(8).Range("B10").Value2 = "取消"
+    ClearDraft
     RefreshNext
-    MsgBox "Updated.", vbInformation
+    autoBusy = False
+    MsgBox "予約状態更新完了", vbInformation
     Exit Sub
 Failed:
     why = Err.Description
+    autoBusy = False
     If r > 0 And prev <> "" Then W(5).Cells(r, 9).Value2 = prev
     MsgBox why, vbExclamation
-End Sub
-Public Sub SelectSlot()
-    Dim r As Long
-    If ActiveSheet.Name <> W(8).Name Or ActiveCell.Row < 25 Or ActiveCell.Row > 224 Then MsgBox "選択日の時間枠の行をクリックしてください。": Exit Sub
-    r = ActiveCell.Row + 15
-    If Len(W(1).Cells(r, 1).Value2) = 0 Then Exit Sub
-    W(8).Range("B11").Value2 = W(1).Cells(r, 2).Value2
-    W(8).Range("B12").Value2 = W(1).Cells(r, 3).Value2
-    W(8).Range("B11").Select
 End Sub
 Public Sub ShowGuide(): W(8).Activate: End Sub
 Public Sub ShowAllCalendar()
@@ -444,10 +450,11 @@ Public Sub ShowAllCalendar()
     If loaded Then
         autoBusy = True
         W(1).Range("L4:O4").ClearContents
-        W(8).Range("B4:F4,B19:F19,B11:F14").ClearContents
+        W(8).Range("B4:F4,B9:F9,B16:F18,B20:F21").ClearContents
         ClearNext
         Application.CalculateFull
         RefreshNameList
+        RefreshUI
     End If
     autoBusy = False
     ShowCalendar
@@ -499,36 +506,97 @@ Private Sub RefreshNameList()
     On Error GoTo 0
 End Sub
 
+Private Sub ClearDraft()
+    W(8).Range("B16:F18,B20:F21").ClearContents
+End Sub
+
 Private Sub ResetNameInput()
+    W(8).Range("B9:F9").ClearContents
+    W(8).Range("B10").Value2 = "取消"
+    ClearDraft
+    W(8).Range("B15").Formula = "=TODAY()"
     W(1).Range("O4").Value2 = W(8).Range("B4").Value2
-    W(8).Range("B19:F19,B11:F14").ClearContents
     RefreshNameList
     RefreshNext
 End Sub
 
+' All business decisions and visibility flags are spreadsheet formulas.
+Private Sub RefreshUI()
+    On Error GoTo Failed
+    Dim sh As Worksheet
+    Set sh = W(8)
+    Application.CalculateFull
+    If sh.Range("V6").Value2 = 1 Then
+        If Val(W(1).Range("B7").Value2) + Val(W(1).Range("F7").Value2) = 1 And sh.Range("B9").Value2 = "" Then sh.Range("B9").Value2 = sh.Range("N40").Value2
+    End If
+    sh.Rows("6:7").Hidden = (sh.Range("V5").Value2 <> 1)
+    sh.Rows("8:11").Hidden = (sh.Range("V6").Value2 <> 1)
+    sh.Rows("12:12").Hidden = (sh.Range("V5").Value2 <> 1)
+    sh.Rows("13:15").Hidden = (sh.Range("V7").Value2 <> 1)
+    sh.Rows("16:16").Hidden = (sh.Range("V11").Value2 <> 1)
+    sh.Rows("17:18").Hidden = (sh.Range("V8").Value2 <> 1)
+    sh.Rows("19:19").Hidden = (sh.Range("V7").Value2 <> 1)
+    sh.Rows("20:22").Hidden = (sh.Range("V9").Value2 <> 1)
+    sh.Rows("23:23").Hidden = (sh.Range("V10").Value2 <> 1)
+    PositionButton "ShowCalendar", "E6:F6", sh.Range("V5").Value2 = 1
+    PositionButton "UpdateVisitStatus", "B11:F11", sh.Range("V6").Value2 = 1
+    PositionButton "NextAvailable", "E13:F13", sh.Range("V7").Value2 = 1
+    PositionButton "RegisterVisit", "B23:F23", sh.Range("V10").Value2 = 1
+    sh.Range("V12").Value2 = sh.Range("B15").Value2
+    Exit Sub
+Failed:
+    Debug.Print "UI refresh: " & Err.Description
+End Sub
+
+Private Sub PositionButton(ByVal name As String, ByVal addr As String, ByVal shown As Boolean)
+    Dim btn As Shape, rng As Range
+    Set btn = W(8).Shapes(name)
+    Set rng = W(8).Range(addr)
+    btn.Visible = IIf(shown, msoTrue, msoFalse)
+    If shown Then
+        btn.Left = rng.Left + 1: btn.Top = rng.Top + 1
+        btn.Width = rng.Width - 2: btn.Height = rng.Height - 2
+    End If
+End Sub
+
 Public Sub NextAvailable()
+    On Error GoTo Finally
+    autoBusy = True
     SearchNext True
+    RefreshUI
+Finally:
+    autoBusy = False
 End Sub
 
 Public Sub HomeChanged()
     If autoBusy Or Not loaded Then Exit Sub
     On Error GoTo Finally
     autoBusy = True
-    If W(8).Range("B4").Value2 <> W(1).Range("O4").Value2 Then ResetNameInput
+    If W(8).Range("B4").Value2 <> W(1).Range("O4").Value2 Then
+        ResetNameInput
+    Else
+        If W(8).Range("B15").Value2 <> W(8).Range("V12").Value2 Then ClearDraft
+        RefreshUI
+    End If
 Finally:
     autoBusy = False
 End Sub
 
 Private Sub RefreshNext()
+    Dim wasBusy As Boolean
+    wasBusy = autoBusy
+    autoBusy = True
     ClearNext
     Application.CalculateFull
     If W(1).Range("L6").Value2 <> "" Then SearchNext False
+    RefreshUI
+    autoBusy = wasBusy
 End Sub
 
 Private Sub SearchNext(ByVal apply As Boolean)
     On Error GoTo Failed
-    Dim originalDate As Variant, originalStart As Variant, originalEnd As Variant
-    Dim d As Long, firstDay As Long, today As Long, r As Long
+    Dim originalDate As Variant, originalSlot As Variant
+    Dim d As Long, firstDay As Long, today As Long, r As Long, bestRow As Long
     Dim slots As Variant, start As Double, finish As Double, best As Double, why As String
     Dim saved As Boolean, found As Boolean
     ClearNext
@@ -536,9 +604,8 @@ Private Sub SearchNext(ByVal apply As Boolean)
     If W(1).Range("L6").Value2 = "" Then Err.Raise 5, , "対象者を選択してください。"
     why = W(1).Range("L7").Value2
     If Len(why) > 0 Then SetNext why: Exit Sub
-    originalDate = W(8).Range("B10").Formula
-    originalStart = W(8).Range("B11").Formula
-    originalEnd = W(8).Range("B12").Formula
+    originalDate = W(8).Range("B15").Formula
+    originalSlot = W(8).Range("B16").Formula
     saved = True
     today = CLng(Date)
     firstDay = today
@@ -546,7 +613,7 @@ Private Sub SearchNext(ByVal apply As Boolean)
         If W(1).Range("H7").Value2 > firstDay Then firstDay = CLng(W(1).Range("H7").Value2)
     End If
     For d = firstDay To CLng(W(1).Range("U5").Value2) - 1
-        W(8).Range("B10").Value2 = d
+        W(8).Range("B15").Value2 = d
         Application.CalculateFull
         slots = W(1).Range("A40:F239").Value2
         best = 2
@@ -554,13 +621,12 @@ Private Sub SearchNext(ByVal apply As Boolean)
             If slots(r, 5) = "可能" Then
                 If CDbl(slots(r, 2)) < best Then
                     best = CDbl(slots(r, 2))
-                    start = best: finish = CDbl(slots(r, 3))
+                    start = best: finish = CDbl(slots(r, 3)): bestRow = r
                 End If
             End If
         Next
         If best < 2 Then
-            W(8).Range("B11").Value2 = start
-            W(8).Range("B12").Value2 = finish
+            W(8).Range("B16").Value2 = W(8).Range("W" & (39 + bestRow)).Value2
             Application.CalculateFull
             If W(1).Range("B11").Value2 = "可能" Then
                 W(1).Range("P5").Value2 = d
@@ -575,9 +641,8 @@ Private Sub SearchNext(ByVal apply As Boolean)
     SetNext "1か月以内に予約可能枠なし"
 Restore:
     If saved And (Not found Or Not apply) Then
-        W(8).Range("B10").Formula = originalDate
-        W(8).Range("B11").Formula = originalStart
-        W(8).Range("B12").Formula = originalEnd
+        W(8).Range("B15").Formula = originalDate
+        W(8).Range("B16").Formula = originalSlot
         Application.CalculateFull
     End If
     Exit Sub
