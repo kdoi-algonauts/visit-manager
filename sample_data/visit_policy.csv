@@ -2,3 +2,5 @@
 min_gap_days,3,前回面会後に必要な間隔日数
 gap_mode,clear_days,clear_days=丸日数を空ける / date_difference=日付差
 max_future_bookings,1,同一入居者が保持できる未来予約の上限
+booking_horizon_days,90,本日から予約できる日数（空欄は上限なし・0は本日のみ）
+booking_end_date,,予約可能最終日 YYYY-MM-DD（空欄は上限なし）

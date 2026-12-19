@@ -198,6 +198,16 @@ Private Sub ValidateRow(ByVal n As Long, ByVal a As Variant)
                 If CDbl(a(2)) < 0 Or CDbl(a(2)) <> Fix(CDbl(a(2))) Then Err.Raise 5, , "Gap invalid."
             Case "max_future_bookings"
                 Call PositiveInt(a(2))
+            Case "booking_horizon_days"
+                If a(2) <> "" Then
+                    If Not IsNumeric(a(2)) Then Err.Raise 5, , "予約可能日数不正"
+                    If CDbl(a(2)) < 0 Or CDbl(a(2)) > 2958465 Or CDbl(a(2)) <> Fix(CDbl(a(2))) Then Err.Raise 5, , "予約可能日数不正"
+                End If
+            Case "booking_end_date"
+                If a(2) <> "" Then
+                    Dim parsedDate As Variant
+                    parsedDate = Decode(5, 4, a(2))
+                End If
             Case "gap_mode"
                 If a(2) <> "clear_days" And a(2) <> "date_difference" Then Err.Raise 5, , "Gap mode invalid."
             Case Else
@@ -221,7 +231,11 @@ Private Function Canonical(ByVal n As Long) As String
         If Application.CountA(W(n).Range(W(n).Cells(r + 7, 1), W(n).Cells(r + 7, NCols(n)))) > 0 Then
             For c = 1 To NCols(n)
                 If W(n).Cells(r + 7, c).HasFormula Then Err.Raise 5, , "Formula in DB input."
-                a(c) = Encode(n, c, x(r, c))
+                If n = 4 And c = 2 And x(r, 1) = "booking_end_date" Then
+                    a(c) = Encode(5, 4, x(r, c))
+                Else
+                    a(c) = Encode(n, c, x(r, c))
+                End If
             Next
             If a(1) = "" Or ids.Exists(a(1)) Then Err.Raise 5, , "Missing or duplicate ID/key."
             ids.Add a(1), True
@@ -233,7 +247,7 @@ Private Function Canonical(ByVal n As Long) As String
             s = s & vbCrLf
         End If
     Next
-    If n = 4 And ids.Count <> 3 Then Err.Raise 5, , "Three policy keys required."
+    If n = 4 And ids.Count <> 5 Then Err.Raise 5, , "設定5件が必要です。visit_policy.csv に booking_horizon_days と booking_end_date を追加してください。"
     Canonical = s
 End Function
 Private Sub ConfigurePolicyLists()
@@ -248,6 +262,7 @@ Private Sub ConfigurePolicyLists()
             Case "gap_mode": reference = "=$F$8:$F$9"
             Case "max_future_bookings": reference = "=$G$8:$G$17"
         End Select
+        W(4).Cells(r, 2).NumberFormat = IIf(key = "booking_end_date", "yyyy-mm-dd", "General")
         With W(4).Cells(r, 2).Validation
             .Delete
             If reference <> "" Then
@@ -271,7 +286,11 @@ Private Sub ReadDb(ByVal n As Long)
         r = r + 1
         If r > UBound(x, 1) Then Err.Raise 5, , "Row limit exceeded."
         For c = 1 To NCols(n)
-            x(r, c) = Decode(n, c, f(c))
+            If n = 4 And c = 2 And f(1) = "booking_end_date" Then
+                x(r, c) = Decode(5, 4, f(c))
+            Else
+                x(r, c) = Decode(n, c, f(c))
+            End If
         Next
     Next
     W(n).Range(W(n).Cells(8, 1), W(n).Cells(LastRow(n), NCols(n))).Value2 = x
@@ -286,11 +305,12 @@ Public Sub LoadAll()
         W(n).Unprotect
         W(n).Protect UserInterfaceOnly:=True
     Next
+    W(6).Range("B3").Formula = "=TODAY()"
     W(1).Range("B3").Value2 = "LOADING"
     W(1).Range("L4:N4").ClearContents
     W(8).Range("B4:F4,B9:F9").ClearContents
     ClearDraft
-    W(8).Range("B15").Formula = "=TODAY()"
+    W(8).Range("B15").ClearContents
     W(1).Range("O4").ClearContents
     ClearNext
     For n = 2 To 5
@@ -540,6 +560,53 @@ Public Sub ShowPolicy(): W(4).Activate: End Sub
 Public Sub ShowVisits(): W(5).Activate: End Sub
 
 
+Private Function ValidCalendarStart(ByVal v As Variant) As Boolean
+    If IsError(v) Or IsEmpty(v) Then Exit Function
+    If Not IsNumeric(v) Or VarType(v) = vbString Or VarType(v) = vbBoolean Then Exit Function
+    ValidCalendarStart = (CDbl(v) = Fix(CDbl(v)) And CDbl(v) >= CDbl(DateSerial(1900, 3, 1)) And CDbl(v) <= CDbl(DateSerial(9999, 11, 30)))
+End Function
+
+Private Sub ShiftCalendar(ByVal delta As Long)
+    On Error GoTo Failed
+    Dim d As Date
+    If delta = 0 Then
+        d = Date
+    Else
+        d = DateAdd("m", delta, CDate(W(6).Range("B3").Value2))
+    End If
+    If Not ValidCalendarStart(CDbl(d)) Then Err.Raise 5, , "表示開始日が範囲外です。"
+    W(6).Range("B3").Value2 = CDbl(d)
+    Application.Calculate
+    RefreshCalendarNotes
+    Exit Sub
+Failed:
+    MsgBox Err.Description, vbExclamation
+End Sub
+Public Sub CalendarPrevious()
+    ShiftCalendar -1
+End Sub
+Public Sub CalendarNext()
+    ShiftCalendar 1
+End Sub
+Public Sub CalendarToday()
+    ShiftCalendar 0
+End Sub
+Public Sub CalendarChanged()
+    Dim wasBusy As Boolean
+    If autoBusy Or Not loaded Then Exit Sub
+    wasBusy = autoBusy
+    autoBusy = True
+    On Error GoTo Finally
+    If Not ValidCalendarStart(W(6).Range("B3").Value2) Then
+        W(6).Range("B3").Formula = "=TODAY()"
+        MsgBox "表示開始日が範囲外です。", vbExclamation
+    End If
+    Application.Calculate
+    RefreshCalendarNotes
+Finally:
+    autoBusy = wasBusy
+End Sub
+
 Public Sub ShowCalendar()
     W(6).Activate
     RefreshCalendarNotes
@@ -640,7 +707,7 @@ Private Sub ResetNameInput()
     W(8).Range("B9:F9").ClearContents
     W(8).Range("B10").Value2 = "取消"
     ClearDraft
-    W(8).Range("B15").Formula = "=TODAY()"
+    W(8).Range("B15").ClearContents
     W(1).Range("O4").Value2 = W(8).Range("B4").Value2
     RefreshNameList
     RefreshNext
@@ -666,7 +733,6 @@ Private Sub RefreshUI()
     sh.Rows("23:23").Hidden = (sh.Range("V10").Value2 <> 1)
     PositionButton "ShowCalendar", "E6:F6", sh.Range("V5").Value2 = 1
     PositionButton "UpdateVisitStatus", "B11:F11", sh.Range("V6").Value2 = 1
-    PositionButton "NextAvailable", "E13:F13", sh.Range("V7").Value2 = 1
     PositionButton "RegisterVisit", "B23:F23", sh.Range("V10").Value2 = 1
     sh.Range("V12").Value2 = sh.Range("B15").Value2
     Exit Sub
@@ -683,16 +749,6 @@ Private Sub PositionButton(ByVal name As String, ByVal addr As String, ByVal sho
         btn.Left = rng.Left + 1: btn.Top = rng.Top + 1
         btn.Width = rng.Width - 2: btn.Height = rng.Height - 2
     End If
-End Sub
-
-Public Sub NextAvailable()
-    On Error GoTo Finally
-    autoBusy = True
-    SearchNext True
-    EnforceMinimumDate False
-    RefreshUI
-Finally:
-    autoBusy = False
 End Sub
 
 Public Sub HomeChanged()
@@ -719,12 +775,20 @@ Private Sub RefreshNext()
     Application.CalculateFull
     If W(1).Range("L6").Value2 <> "" Then SearchNext False
     EnforceMinimumDate False
+    If W(8).Range("V7").Value2 = 1 And Len(CStr(W(8).Range("B15").Value2)) = 0 Then
+        If IsNumeric(W(1).Range("P5").Value2) And W(1).Range("P5").Value2 > 0 Then
+            W(8).Range("B15").Value2 = W(1).Range("P5").Value2
+        ElseIf W(1).Range("H6").Value2 = "看取り" And W(1).Range("O40").Value2 <= W(1).Range("U6").Value2 Then
+            W(8).Range("B15").Value2 = W(1).Range("O40").Value2
+        End If
+        Application.Calculate
+    End If
     RefreshUI
     autoBusy = wasBusy
 End Sub
 
 Private Function EnforceMinimumDate(ByVal showError As Boolean) As Boolean
-    Dim v As Variant, minimum As Double, valid As Boolean
+    Dim v As Variant, minimum As Double, maximum As Double, valid As Boolean
     Application.Calculate
     If W(8).Range("V7").Value2 <> 1 Then Exit Function
     v = W(8).Range("B15").Value2
@@ -733,16 +797,17 @@ Private Function EnforceMinimumDate(ByVal showError As Boolean) As Boolean
         If Len(CStr(v)) = 0 Then Exit Function
     End If
     minimum = W(1).Range("O40").Value2
+    maximum = W(1).Range("U6").Value2
     If Not IsError(v) Then
         If IsNumeric(v) And VarType(v) <> vbString And VarType(v) <> vbBoolean Then
-            valid = (CDbl(v) >= minimum And CDbl(v) = Fix(CDbl(v)))
+            valid = (CDbl(v) >= minimum And CDbl(v) <= maximum And CDbl(v) = Fix(CDbl(v)))
         End If
     End If
     If valid Then Exit Function
     W(8).Range("B15:F15").ClearContents
     ClearDraft
     EnforceMinimumDate = True
-    If showError Then MsgBox "希望日は " & Format$(CDate(minimum), "yyyy-mm-dd") & " 以降の日付を入力してください。", vbExclamation
+    If showError Then MsgBox "希望日は " & Format$(CDate(minimum), "yyyy-mm-dd") & " ～ " & Format$(CDate(maximum), "yyyy-mm-dd") & " の範囲で入力してください。", vbExclamation
 End Function
 
 Private Sub SearchNext(ByVal apply As Boolean)
@@ -764,7 +829,7 @@ Private Sub SearchNext(ByVal apply As Boolean)
     If IsNumeric(W(1).Range("H7").Value2) Then
         If W(1).Range("H7").Value2 > firstDay Then firstDay = CLng(W(1).Range("H7").Value2)
     End If
-    For d = firstDay To CLng(W(1).Range("U5").Value2) - 1
+    For d = firstDay To Application.Min(firstDay + 29, CLng(W(1).Range("U6").Value2))
         W(8).Range("B15").Value2 = d
         Application.CalculateFull
         slots = W(1).Range("A40:F239").Value2
@@ -791,7 +856,7 @@ Private Sub SearchNext(ByVal apply As Boolean)
             End If
         End If
     Next
-    SetNext "1か月以内に予約可能日なし"
+    SetNext "探索範囲（最大30日）に空きなし"
 Restore:
     If saved And (Not found Or Not apply) Then
         W(8).Range("B15").Formula = originalDate

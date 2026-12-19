@@ -70,7 +70,7 @@ def configure(d):
     sh[0].getCellRangeByName("B3").String="NOT LOADED"
     for a in "L4 M4 N4 L5 M5 N5 O4 P5 Q5 R5".split(): sh[0].getCellRangeByName(a).String=""
     for a in "B4 B9 B16 B17 B18 B20 B21".split(): sh[7].getCellRangeByName(a).String=""
-    sh[7].getCellRangeByName("B15").Formula="=TODAY()"
+    sh[7].getCellRangeByName("B15").String=""
     def button(i,a,label,fn):
         s=sh[i];page=s.DrawPage;forms=page.Forms
         if not forms.hasByName("VisitControls"):
@@ -113,15 +113,15 @@ def configure(d):
     button(3,"C4","DB保存","save_current");button(3,"D4","戻る","home")
     sh[4].getCellRangeByName("B4:C4").clearContents(23)
     button(4,"D4","戻る","home")
-    button(5,"G3","氏名検索へ","home");button(5,"G4","全件一覧","month_view");button(6,"H3","カレンダーへ","calendar_view")
+    button(5,"C1","前月","calendar_previous");button(5,"D1","今日に戻る","calendar_today");button(5,"E1","翌月","calendar_next");button(5,"G3","氏名検索へ","home");button(5,"G4","全件一覧","month_view");button(6,"H3","カレンダーへ","calendar_view")
     for i in range(1,7):button(i,"A1:B1","受付へ","guide")
-    for a,l,f in [("A3","全員の月間予定","calendar_all"),("B3","入居者管理","people"),("C3","日時管理","schedule"),("D3","制約設定","policy"),("E3","予約一覧","reservations"),("F3","DB再読込","load_all"),("E6:F6","対象者の予定","calendar_view"),("E13:F13","最短日を入力","next_available"),("B23:F23","予約登録","register_visit"),("B11:F11","状態更新","update_visit")]:button(7,a,l,f)
+    for a,l,f in [("A3","全員の月間予定","calendar_all"),("B3","入居者管理","people"),("C3","日時管理","schedule"),("D3","制約設定","policy"),("E3","予約一覧","reservations"),("F3","DB再読込","load_all"),("E6:F6","対象者の予定","calendar_view"),("B23:F23","予約登録","register_visit"),("B11:F11","状態更新","update_visit")]:button(7,a,l,f)
     sh[1].Columns.getByIndex(5).IsVisible=False
     for col in range(6,23):sh[7].Columns.getByIndex(col).IsVisible=False
     for col in range(10,18):sh[4].Columns.getByIndex(col).IsVisible=False
     for col in range(7,21):sh[5].Columns.getByIndex(col).IsVisible=False
     for col in (8,9):sh[6].Columns.getByIndex(col).IsVisible=False
-    for i,spans in [(7,"B4:F4 B9:F9 B10:F10 B15:F15 B16:F16 B17:F17 B18:F18 B20:F20 B21:F21"),(1,"B8:E507"),(2,"B8:I207"),(3,"B8:C20")]:
+    for i,spans in [(7,"B4:F4 B9:F9 B10:F10 B15:F15 B16:F16 B17:F17 B18:F18 B20:F20 B21:F21"),(1,"B8:E507"),(2,"B8:I207"),(3,"B8:C20"),(5,"B3")]:
         for span in spans.split():
             r=sh[i].getCellRangeByName(span);p=r.CellProtection;p.IsLocked=False;r.CellProtection=p
     for col in range(11,21): sh[0].Columns.getByIndex(col).IsVisible=False
@@ -170,6 +170,8 @@ def configure(d):
         raise RuntimeError("受付画面の変更イベントを設定できません。動的表示に必須です。") from exc
     try:
         events=sh[5].getEvents()
+        if events.hasByName("OnChange"):
+            uno.invoke(events,"replaceByName",("OnChange",uno.Any("[]com.sun.star.beans.PropertyValue",(prop("EventType","Script"),prop("Script",uri("calendar_changed"))))))
         if events.hasByName("OnFocus"):
             uno.invoke(events,"replaceByName",("OnFocus",uno.Any("[]com.sun.star.beans.PropertyValue",(prop("EventType","Script"),prop("Script",uri("refresh_calendar_notes"))))))
     except Exception as exc:print("Warning: calendar focus refresh unavailable:",exc)

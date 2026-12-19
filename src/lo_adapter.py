@@ -108,12 +108,13 @@ def read_rows(i):
     if not rows or tuple(rows[0])!=HEADERS[i]: raise ValueError("CSVヘッダー不一致: "+NAMES[i])
     if len(rows)-1>LIMITS[i]: raise ValueError("行数上限超過")
     if any(len(r)!=len(HEADERS[i]) for r in rows[1:]): raise ValueError("CSV列数不一致")
-    return [tuple(decode(i,j,v) for j,v in enumerate(r)) for r in rows[1:]]
+    return [tuple(decode(3,3,v) if i==2 and r[0]=="booking_end_date" and j==1 and v else decode(i,j,v)
+                  for j,v in enumerate(r)) for r in rows[1:]]
 
 def validate(i,rows,resident_ids=None):
     ids=set(); result=[]
     for r in rows:
-        a=tuple(encode(i,j,v) for j,v in enumerate(r))
+        a=tuple(encode(3,3,v) if i==2 and r[0]=="booking_end_date" and j==1 and v!="" else encode(i,j,v) for j,v in enumerate(r))
         if not a[0] or a[0] in ids: raise ValueError("ID/キー重複または未入力")
         ids.add(a[0])
         if i==0:
@@ -130,12 +131,16 @@ def validate(i,rows,resident_ids=None):
             elif a[0]=="max_future_bookings": positive(a[1])
             elif a[0]=="gap_mode":
                 if a[1] not in ("clear_days","date_difference"): raise ValueError("間隔モード不正")
+            elif a[0]=="booking_horizon_days":
+                if a[1] and (not a[1].isdigit() or int(a[1])>2958465): raise ValueError("予約可能日数不正")
+            elif a[0]=="booking_end_date":
+                if a[1] and date.fromisoformat(a[1]).isoformat()!=a[1]:raise ValueError("予約可能最終日不正")
             else: raise ValueError("設定キー不正")
         else:
             if not all(a[j] for j in (1,2,3,4,5,6,7,8,9)) or a[4]>=a[5] or a[6] not in AFF or a[9] not in VISIT: raise ValueError("予約データ不正")
             if resident_ids is not None and a[1] not in resident_ids: raise ValueError("入居者ID不明")
         result.append(a)
-    if i==2 and len(ids)!=3: raise ValueError("設定3件が必要")
+    if i==2 and len(ids)!=5: raise ValueError("設定5件が必要です。visit_policy.csv に booking_horizon_days と booking_end_date を追加してください。")
     return result
 
 def validated(i,rows):
@@ -351,7 +356,7 @@ def confirm(message):
 
 # The spreadsheet owns all decision flags; this mapping only controls layout.
 UI_GROUPS=(("V5",6,7),("V6",8,11),("V5",12,12),("V7",13,15),("V11",16,16),("V8",17,18),("V7",19,19),("V9",20,22),("V10",23,23))
-UI_BUTTONS={"calendar_view":("V5","E6:F6"),"update_visit":("V6","B11:F11"),"next_available":("V7","E13:F13"),"register_visit":("V10","B23:F23")}
+UI_BUTTONS={"calendar_view":("V5","E6:F6"),"update_visit":("V6","B11:F11"),"register_visit":("V10","B23:F23")}
 
 def refresh_ui():
     calc()
@@ -420,14 +425,20 @@ def policy_lists():
             v.ErrorAlertStyle=uno.Enum("com.sun.star.sheet.ValidationAlertStyle","STOP")
             v.ErrorMessage="リストから選択してください。"
         r.Validation=v
+        locale=uno.createUnoStruct("com.sun.star.lang.Locale")
+        fmt="YYYY-MM-DD" if key=="booking_end_date" else "General"
+        code=doc().NumberFormats.queryKey(fmt,locale,True)
+        if code<0:code=doc().NumberFormats.addNew(fmt,locale)
+        r.NumberFormat=code
 
 def load_core():
     global _baseline
     _baseline=None
     _today_touched.clear()
+    cell(5,"B3").Formula="=TODAY()"
     clear_change()
     cell(0,"B3").String="LOADING"
-    cell(0,"L4").String="";cell(0,"M4").String="";cell(0,"N4").String="";input_cell("B13").String="";input_cell("B4").String="";cell(0,"O4").String="";clear_draft();input_cell("B10").Formula="=TODAY()";clear_next()
+    cell(0,"L4").String="";cell(0,"M4").String="";cell(0,"N4").String="";input_cell("B13").String="";input_cell("B4").String="";cell(0,"O4").String="";clear_draft();input_cell("B10").String="";clear_next()
     try:
         with db_lock():
             allrows=[read_rows(i) for i in range(4)]
@@ -585,7 +596,7 @@ def reset_name_input():
     input_cell("B13").String=""
     input_cell("D13").String="取消"
     clear_draft()
-    input_cell("B10").Formula="=TODAY()"
+    input_cell("B10").String=""
     cell(0,"O4").String=input_cell("B4").String
     refresh_name_list()
     refresh_next()
@@ -596,15 +607,16 @@ def fmt_time(t):
     m=round(t*1440)
     return f"{m//60:02d}:{m%60:02d}"
 
-@action
-def next_available(*args):
-    search_next(True)
-    enforce_minimum_date(False)
-
 def refresh_next():
     clear_next();calc()
     if cell(0,"L6").Value>0:search_next(False)
     enforce_minimum_date(False)
+    if cell(7,"V7").Value==1 and not input_cell("B10").String:
+        if cell(0,"P5").Value>0:
+            input_cell("B10").Value=cell(0,"P5").Value
+        elif cell(0,"H6").String=="看取り" and cell(0,"O40").Value<=cell(0,"U6").Value:
+            input_cell("B10").Value=cell(0,"O40").Value
+        calc()
 
 def home_changed(*args):
     if _busy or cell(0,"B3").String!="READY":return
@@ -631,12 +643,13 @@ def enforce_minimum_date(show_error):
     field=input_cell("B10")
     if not field.String:return False
     minimum=cell(0,"O40").Value
+    maximum=cell(0,"U6").Value
     value=field.Value
-    if value>=minimum and value==int(value):return False
+    if minimum<=value<=maximum and value==int(value):return False
     field.String=""
     clear_draft()
     if show_error:
-        notify(f"希望日は {(EPOCH+timedelta(days=int(minimum))).isoformat()} 以降の日付を入力してください。",True)
+        notify(f"希望日は {(EPOCH+timedelta(days=int(minimum))).isoformat()} ～ {(EPOCH+timedelta(days=int(maximum))).isoformat()} の範囲で入力してください。",True)
     return True
 
 def search_next(apply):
@@ -651,7 +664,7 @@ def search_next(apply):
     try:
         today=date_serial(date.today())
         earliest=max(today,int(cell(0,"H7").Value))
-        for day in range(earliest,int(cell(0,"U5").Value)):
+        for day in range(earliest,min(earliest+30,int(cell(0,"U6").Value)+1)):
             input_cell("B10").Value=day
             calc()
             rows=cell(0,"A40:F239").getDataArray()
@@ -665,7 +678,7 @@ def search_next(apply):
             set_next((EPOCH+timedelta(days=day)).isoformat())
             if apply:input_cell("SLOT").String=""
             return
-        set_next("1か月以内に予約可能日なし")
+        set_next("探索範囲（最大30日）に空きなし")
     finally:
         if not found or not apply:
             for a,v in zip(("B10","SLOT"),original):input_cell(a).Formula=v
@@ -738,6 +751,40 @@ def refresh_calendar_notes(*args):
         print("Calendar note refresh warning:",exc)
     finally:
         _calendar_notes_busy=False
+
+def calendar_shift(day, delta):
+    import calendar
+    month=day.year*12+day.month-1+delta
+    year,month0=divmod(month,12)
+    return date(year,month0+1,min(day.day,calendar.monthrange(year,month0+1)[1]))
+
+def valid_calendar_start(value):
+    return value==int(value) and date_serial(date(1900,3,1))<=value<=date_serial(date(9999,11,30))
+
+def set_calendar_start(day):
+    value=date_serial(day)
+    if not valid_calendar_start(value):raise ValueError("表示開始日が範囲外です。")
+    cell(5,"B3").Value=value
+    calc();refresh_calendar_notes()
+
+@action
+def calendar_previous(*args):
+    set_calendar_start(calendar_shift(EPOCH+timedelta(days=int(cell(5,"B3").Value)),-1))
+
+@action
+def calendar_next(*args):
+    set_calendar_start(calendar_shift(EPOCH+timedelta(days=int(cell(5,"B3").Value)),1))
+
+@action
+def calendar_today(*args):
+    set_calendar_start(date.today())
+
+@action
+def calendar_changed(*args):
+    if not valid_calendar_start(cell(5,"B3").Value):
+        cell(5,"B3").Formula="=TODAY()"
+        notify("表示開始日は1900-03-01から9999-11-30の範囲で指定してください。",True)
+    calc();refresh_calendar_notes()
 
 def calendar_view(*args):
     refresh_calendar_notes()
@@ -869,4 +916,4 @@ def start_change(*args):
 @action
 def manual_backup(*args):backup_now()
 
-g_exportedScripts=(refresh_calendar_notes,manual_backup,start_change,today_view,today_completed,today_pending,today_no_show,today_double_click,close_app,open_app,guide,calendar_all,home_changed,next_available,load_all,save_current,add_current,register_visit,update_visit,home,people,schedule,policy,reservations,calendar_view,month_view)
+g_exportedScripts=(refresh_calendar_notes,manual_backup,start_change,today_view,today_completed,today_pending,today_no_show,today_double_click,close_app,open_app,guide,calendar_all,home_changed,calendar_previous,calendar_next,calendar_today,calendar_changed,load_all,save_current,add_current,register_visit,update_visit,home,people,schedule,policy,reservations,calendar_view,month_view)
