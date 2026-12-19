@@ -31,12 +31,12 @@ try {
     }
     $people.Range('F8:F507').FillDown()
     $schedule.Range('J8:K207').FillDown()
-    $reservations.Range('J8:P3007').FillDown()
+    $reservations.Range('K8:Q3007').FillDown()
     $month.Range('A8:J3007').FillDown()
     $people.Range('A8:E507').ClearContents()
     $schedule.Range('A8:I207').ClearContents()
     $policy.Range('A8:C20').ClearContents()
-    $reservations.Range('A8:I3007').ClearContents()
+    $reservations.Range('A8:J3007').ClearContents()
     $home.Range('B3').Value2 = 'NOT LOADED'
     $home.Range('L4:N4,L5:N5,O4,P5:R5').ClearContents()
     $guide.Range('B4:F4,B9:F9,B16:F18,B20:F21').ClearContents()
@@ -64,13 +64,13 @@ try {
         @('A3','全員の月間予定','ShowAllCalendar'), @('B3','入居者管理','ShowPeople'),
         @('C3','日時管理','ShowSchedule'), @('D3','制約設定','ShowPolicy'),
         @('E3','予約一覧','ShowVisits'), @('F3','DB再読込','ReloadAll'),
-        @('E6:F6','対象者の予定','ShowCalendar'), @('E13:F13','次回枠を入力','NextAvailable'),
+        @('E6:F6','対象者の予定','ShowCalendar'), @('E13:F13','最短日を入力','NextAvailable'),
         @('B23:F23','予約登録','RegisterVisit'), @('B11:F11','状態更新','UpdateVisitStatus'))) {
         Add-Button $guide $entry[0] $entry[1] $entry[2]
     }
     $people.Range('F:F').EntireColumn.Hidden = $true
     $guide.Range('G:W').EntireColumn.Hidden = $true
-    $reservations.Range('J:P').EntireColumn.Hidden = $true
+    $reservations.Range('K:Q').EntireColumn.Hidden = $true
     $cal.Range('H:N').EntireColumn.Hidden = $true
     $month.Range('I:J').EntireColumn.Hidden = $true
     try {
@@ -87,7 +87,7 @@ try {
     foreach($entry in @(@($guide,'B4'),@($guide,'B15'),@($guide,'B17'),@($guide,'B18'),@($guide,'B21'),@($schedule,'B8:B207'),@($schedule,'D8:E207'),@($schedule,'H8:H207'))) {
         $entry[0].Range($entry[1]).Validation.ShowError = $false
     }
-    foreach($entry in @(@($guide,'B9'),@($guide,'B10'),@($guide,'B16'),@($guide,'B20'),@($people,'C8:C507'),@($people,'D8:D507'),@($schedule,'C8:C207'),@($schedule,'F8:F207'),@($schedule,'G8:G207'))) {
+    foreach($entry in @(@($guide,'B9'),@($guide,'B10'),@($guide,'B16'),@($guide,'B20'),@($people,'D8:D507'),@($people,'E8:E507'),@($schedule,'C8:C207'),@($schedule,'F8:F207'),@($schedule,'G8:G207'))) {
         $entry[0].Range($entry[1]).Validation.ShowError = $true
     }
     foreach($sheet in @($home,$people,$schedule,$policy,$reservations,$cal,$month,$guide)) {$sheet.Protect()}

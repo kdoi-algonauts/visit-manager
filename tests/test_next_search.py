@@ -4,7 +4,7 @@ substitute for Calc/Excel calculation tests.
 """
 from unittest.mock import patch
 import unittest,sys
-from datetime import date
+from datetime import date,timedelta
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"src"))
 import lo_adapter as a
@@ -41,14 +41,14 @@ class NextTests(unittest.TestCase):
         return cells,checked,today
     def test_earliest_allowed_date_and_time(self):
         c,days,today=self.run_search()
-        self.assertEqual(days,[today+2]);self.assertEqual(c["SLOT"].String,"09:36～10:48")
-        self.assertEqual(c["B10"].Value,today+2);self.assertIn("09:36",c["N5"].String);self.assertEqual(c["P5"].Value,today+2)
+        self.assertEqual(days,[today+2]);self.assertEqual(c["SLOT"].String,"")
+        self.assertEqual(c["B10"].Value,today+2);self.assertEqual(c["N5"].String,(date.today()+timedelta(days=2)).isoformat());self.assertEqual(c["P5"].Value,today+2)
     def test_automatic_search_preserves_booking_input(self):
         c,days,today=self.run_search(apply=False)
         self.assertEqual(days,[today+2])
         self.assertEqual(c["B10"].Formula,"=TODAY()")
         self.assertEqual(c["SLOT"].Formula,"")
-        self.assertIn("09:36",c["N5"].String)
+        self.assertEqual(c["N5"].String,(date.today()+timedelta(days=2)).isoformat())
     def test_future_reservation_blocks(self):
         c,days,_=self.run_search("未来予約あり")
         self.assertEqual(days,[]);self.assertEqual(c["N5"].String,"未来予約あり")
@@ -59,5 +59,5 @@ class NextTests(unittest.TestCase):
         c,days,today=self.run_search(available=False)
         self.assertEqual(days,list(range(today+2,today+30)))
         self.assertEqual(c["B10"].Formula,"=TODAY()")
-        self.assertEqual(c["N5"].String,"1か月以内に予約可能枠なし")
+        self.assertEqual(c["N5"].String,"1か月以内に予約可能日なし")
 if __name__=="__main__":unittest.main()

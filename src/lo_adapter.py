@@ -16,10 +16,10 @@ import uno
 SHEET_NAMES = ("氏名検索","入居者管理","日時管理","制約設定","予約管理","月間カレンダー","月間予約一覧","受付")
 NAMES = ("resident_master", "visit_schedule", "visit_policy", "visit_reservations")
 HEADERS = (
-    ("id","name","affiliation","status","name_romaji"),
+    ("id","name","name_romaji","affiliation","status"),
     ("id","date","day_of_week","start_time","end_time","affiliation","rule_type","capacity","description"),
     ("key","value","description"),
-    ("id","resident_id","date","start_time","end_time","affiliation_at_booking","relationship","visitors_count","status"),
+    ("id","resident_id","name","date","start_time","end_time","affiliation_at_booking","relationship","visitors_count","status"),
 )
 LIMITS = (500, 200, 13, 3000)
 RESIDENT = {"alive":"通常","end_of_life":"看取り","hospitalized":"入院中","discharged":"退所済み","deceased":"死亡"}
@@ -65,33 +65,33 @@ def text(v):
 
 def decode(i,j,s):
     if s=="": return ""
-    if (i,j) in ((1,1),(3,2)):
+    if (i,j) in ((1,1),(3,3)):
         d=date.fromisoformat(s)
         if d.isoformat()!=s: raise ValueError("日付形式")
         return (d-EPOCH).days
-    if i in (1,3) and j in (3,4):
+    if (i==1 and j in (3,4)) or (i==3 and j in (4,5)):
         h,m=map(int,s.split(":"))
         if not 0<=h<=24 or not 0<=m<60 or (h==24 and m!=0): raise ValueError("時刻形式")
         return (h*60+m)/1440
-    if (i!=2 and j==0) or (i,j) in ((1,7),(3,1),(3,7)): return positive(s)
-    if (i,j)==(0,3): return RESIDENT[s]
-    if (i,j)==(3,8): return VISIT[s]
+    if (i!=2 and j==0) or (i,j) in ((1,7),(3,1),(3,8)): return positive(s)
+    if (i,j)==(0,4): return RESIDENT[s]
+    if (i,j)==(3,9): return VISIT[s]
     if i==2 and j==1 and s.isdigit(): return int(s)
     return text(s)
 
 def encode(i,j,v):
     if v=="": return ""
-    if (i,j) in ((1,1),(3,2)):
+    if (i,j) in ((1,1),(3,3)):
         x=float(v)
         if x!=int(x) or x<61: raise ValueError("日付入力")
         return (EPOCH+timedelta(days=int(x))).isoformat()
-    if i in (1,3) and j in (3,4):
+    if (i==1 and j in (3,4)) or (i==3 and j in (4,5)):
         x=float(v)*1440; m=round(x)
         if abs(x-m)>0.000001 or not 0<=m<=1440: raise ValueError("時刻入力")
         return f"{m//60:02d}:{m%60:02d}"
-    if (i!=2 and j==0) or (i,j) in ((1,7),(3,1),(3,7)): return str(positive(v))
-    if (i,j)==(0,3): return {v:k for k,v in RESIDENT.items()}[v]
-    if (i,j)==(3,8): return {v:k for k,v in VISIT.items()}[v]
+    if (i!=2 and j==0) or (i,j) in ((1,7),(3,1),(3,8)): return str(positive(v))
+    if (i,j)==(0,4): return {v:k for k,v in RESIDENT.items()}[v]
+    if (i,j)==(3,9): return {v:k for k,v in VISIT.items()}[v]
     if i==2 and j==1 and isinstance(v,(int,float)): return str(int(v)) if v==int(v) else str(v)
     return text(v)
 
@@ -104,11 +104,6 @@ def raw_rows(i):
 def read_rows(i):
     with db_path(i).open(encoding="utf-8-sig",newline="") as f:
         rows=list(csv.reader(f))
-    # Legacy four-column resident CSV: read without changing the file;
-    # a normal, explicit DB save will write the new header and a backup.
-    if i==0 and rows and tuple(rows[0])==HEADERS[0][:-1]:
-        if any(len(r)!=4 for r in rows[1:]):raise ValueError("CSV列数不一致")
-        rows=[list(HEADERS[0])]+[r+[""] for r in rows[1:]]
     if not rows or tuple(rows[0])!=HEADERS[i]: raise ValueError("CSVヘッダー不一致: "+NAMES[i])
     if len(rows)-1>LIMITS[i]: raise ValueError("行数上限超過")
     if any(len(r)!=len(HEADERS[i]) for r in rows[1:]): raise ValueError("CSV列数不一致")
@@ -121,7 +116,7 @@ def validate(i,rows,resident_ids=None):
         if not a[0] or a[0] in ids: raise ValueError("ID/キー重複または未入力")
         ids.add(a[0])
         if i==0:
-            if not a[1].strip() or a[2] not in AFF or a[3] not in RESIDENT: raise ValueError("入居者の属性不正")
+            if not a[1].strip() or a[3] not in AFF or a[4] not in RESIDENT: raise ValueError("入居者の属性不正")
         elif i==1:
             if a[1] and a[2]: raise ValueError("日付・曜日は排他")
             if a[2] not in ("","MON","TUE","WED","THU","FRI","SAT","SUN"): raise ValueError("曜日不正")
@@ -136,7 +131,7 @@ def validate(i,rows,resident_ids=None):
                 if a[1] not in ("clear_days","date_difference"): raise ValueError("間隔モード不正")
             else: raise ValueError("設定キー不正")
         else:
-            if not all(a[j] for j in (1,2,3,4,5,6,7,8)) or a[3]>=a[4] or a[5] not in AFF or a[8] not in VISIT: raise ValueError("予約データ不正")
+            if not all(a[j] for j in (1,2,3,4,5,6,7,8,9)) or a[4]>=a[5] or a[6] not in AFF or a[9] not in VISIT: raise ValueError("予約データ不正")
             if resident_ids is not None and a[1] not in resident_ids: raise ValueError("入居者ID不明")
         result.append(a)
     if i==2 and len(ids)!=3: raise ValueError("設定3件が必要")
@@ -315,7 +310,7 @@ def add_current(*args):
     if len(rows)>=LIMITS[i]: raise ValueError("行数上限")
     next_id=max((positive(r[0]) for r in rows),default=0)+1
     new=[next_id]+[""]*(len(HEADERS[i])-1)
-    if i==0: new[3]="通常"
+    if i==0: new[4]="通常"
     put(i,rows+[tuple(new)])
     doc().CurrentController.select(sheet(i+1).getCellByPosition(1,7+len(rows)))
 
@@ -327,7 +322,7 @@ def register_visit(*args):
     if len(rows)>=LIMITS[3]: raise ValueError("予約行数上限")
     relation=text(cell(0,"H10").String)
     if relation not in tuple(r[0] for r in cell(0,"T40:T51").getDataArray()): raise ValueError("続柄をリストから選択してください。")
-    row=(max((positive(r[0]) for r in rows),default=0)+1,positive(cell(0,"L6").Value),
+    row=(max((positive(r[0]) for r in rows),default=0)+1,positive(cell(0,"L6").Value),text(cell(0,"D6").String),
          cell(0,"B10").Value,cell(0,"D10").Value,cell(0,"F10").Value,cell(0,"F6").String,
          relation,positive(cell(0,"J10").Value),"予約済み")
     try:
@@ -343,10 +338,10 @@ def update_visit(*args):
     rows=raw_rows(3);new=list(rows)
     for pos,r in enumerate(rows):
         if positive(r[0])==rid:
-            if positive(r[1])!=resident or r[8]!="予約済み": raise ValueError("対象者・予約状態を確認してください。")
+            if positive(r[1])!=resident or r[9]!="予約済み": raise ValueError("対象者・予約状態を確認してください。")
             if target not in ("取消","実施済み","来訪なし"): raise ValueError("変更状態不正")
-            if target!="取消" and r[2]>(date.today()-EPOCH).days: raise ValueError("未来の面会は実績確定できません。")
-            new[pos]=r[:8]+(target,);break
+            if target!="取消" and r[3]>(date.today()-EPOCH).days: raise ValueError("未来の面会は実績確定できません。")
+            new[pos]=r[:9]+(target,);break
     else: raise ValueError("予約ID不明")
     if not confirm(f"{cell(0,'D6').String} の予約 {input_cell('B13').String} を {target} に変更しますか？"):return
     try: put(3,new);write(3)
@@ -446,9 +441,10 @@ def search_next(apply):
             if cell(0,"B11").String!="可能": continue
             found=True
             for a,v in zip(("P5","Q5","R5"),(day,start,end)):cell(0,a).Value=v
-            set_next(f"{(EPOCH+timedelta(days=day)).isoformat()} {fmt_time(start)}～{fmt_time(end)}")
+            set_next((EPOCH+timedelta(days=day)).isoformat())
+            if apply:input_cell("SLOT").String=""
             return
-        set_next("1か月以内に予約可能枠なし")
+        set_next("1か月以内に予約可能日なし")
     finally:
         if not found or not apply:
             for a,v in zip(("B10","SLOT"),original):input_cell(a).Formula=v

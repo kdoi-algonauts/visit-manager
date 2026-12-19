@@ -35,7 +35,7 @@ class WorkflowTests(unittest.TestCase):
         self.assertTrue(visible[8] and visible[17] and visible[18] and visible[23])
         self.assertFalse(visible[16])
     def test_cancel_requires_confirmation_and_refresh(self):
-        rows=[(5,1,50000,.5,.55,"従来","長男",2,"予約済み")]
+        rows=[(5,1,"山田太郎",50000,.5,.55,"従来","長男",2,"予約済み")]
         inputs={"B13":Mock(String="12/22 11:00 (予約5)"),"D13":Mock(String="取消")}
         engine={"B13":Mock(Value=5),"L6":Mock(Value=1),"D13":Mock(String="取消"),"D6":Mock(String="山田太郎")}
         for yes in (False,True):

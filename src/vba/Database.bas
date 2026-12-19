@@ -21,13 +21,13 @@ Private Function DbName(ByVal n As Long) As String
     DbName = Choose(n - 1, "resident_master.csv", "visit_schedule.csv", "visit_policy.csv", "visit_reservations.csv")
 End Function
 Private Function Header(ByVal n As Long) As String
-    Header = Choose(n - 1, "id,name,affiliation,status,name_romaji", "id,date,day_of_week,start_time,end_time,affiliation,rule_type,capacity,description", "key,value,description", "id,resident_id,date,start_time,end_time,affiliation_at_booking,relationship,visitors_count,status")
+    Header = Choose(n - 1, "id,name,name_romaji,affiliation,status", "id,date,day_of_week,start_time,end_time,affiliation,rule_type,capacity,description", "key,value,description", "id,resident_id,name,date,start_time,end_time,affiliation_at_booking,relationship,visitors_count,status")
 End Function
 Private Function LastRow(ByVal n As Long) As Long
     LastRow = Choose(n - 1, 507, 207, 20, 3007)
 End Function
 Private Function NCols(ByVal n As Long) As Long
-    NCols = Choose(n - 1, 5, 9, 3, 9)
+    NCols = Choose(n - 1, 5, 9, 3, 10)
 End Function
 Private Function DbPath(ByVal n As Long) As String
     If Len(ThisWorkbook.Path) = 0 Or InStr(ThisWorkbook.Path, "://") > 0 Then Err.Raise 5, , "Local/shared folder required."
@@ -86,13 +86,13 @@ Private Function ParseLine(ByVal s As String, ByVal count As Long) As Variant
     ParseLine = f
 End Function
 Private Function DateCol(ByVal n As Long, ByVal c As Long) As Boolean
-    DateCol = (n = 3 And c = 2) Or (n = 5 And c = 3)
+    DateCol = (n = 3 And c = 2) Or (n = 5 And c = 4)
 End Function
 Private Function TimeCol(ByVal n As Long, ByVal c As Long) As Boolean
-    TimeCol = (n = 3 Or n = 5) And (c = 4 Or c = 5)
+    TimeCol = (n = 3 And (c = 4 Or c = 5)) Or (n = 5 And (c = 5 Or c = 6))
 End Function
 Private Function IntCol(ByVal n As Long, ByVal c As Long) As Boolean
-    IntCol = (n <> 4 And c = 1) Or (n = 3 And c = 8) Or (n = 5 And (c = 2 Or c = 8))
+    IntCol = (n <> 4 And c = 1) Or (n = 3 And c = 8) Or (n = 5 And (c = 2 Or c = 9))
 End Function
 Private Function StatusText(ByVal s As String, ByVal toLabel As Boolean) As String
     Dim codes As Variant, labels As Variant, i As Long
@@ -108,7 +108,7 @@ Private Function StatusText(ByVal s As String, ByVal toLabel As Boolean) As Stri
     Err.Raise 5, , "Unknown status: " & s
 End Function
 Private Function StatusCol(ByVal n As Long, ByVal c As Long) As Boolean
-    StatusCol = (n = 2 And c = 4) Or (n = 5 And c = 9)
+    StatusCol = (n = 2 And c = 5) Or (n = 5 And c = 10)
 End Function
 Private Function PositiveInt(ByVal v As Variant) As Long
     If Not IsNumeric(v) Then Err.Raise 5, , "Integer required."
@@ -174,8 +174,8 @@ End Function
 Private Sub ValidateRow(ByVal n As Long, ByVal a As Variant)
     Dim s As String
     If n = 2 Then
-        If Len(Trim$(a(2))) = 0 Or (a(3) <> "従来" And a(3) <> "ユニット") Then Err.Raise 5, , "Name or affiliation invalid."
-        If InStr("|alive|end_of_life|hospitalized|discharged|deceased|", "|" & a(4) & "|") = 0 Then Err.Raise 5, , "Resident status invalid."
+        If Len(Trim$(a(2))) = 0 Or (a(4) <> "従来" And a(4) <> "ユニット") Then Err.Raise 5, , "Name or affiliation invalid."
+        If InStr("|alive|end_of_life|hospitalized|discharged|deceased|", "|" & a(5) & "|") = 0 Then Err.Raise 5, , "Resident status invalid."
     ElseIf n = 3 Then
         If a(2) <> "" And a(3) <> "" Then Err.Raise 5, , "Supply date or weekday, not both."
         If a(3) <> "" And InStr("|MON|TUE|WED|THU|FRI|SAT|SUN|", "|" & a(3) & "|") = 0 Then Err.Raise 5, , "Invalid weekday."
@@ -200,11 +200,11 @@ Private Sub ValidateRow(ByVal n As Long, ByVal a As Variant)
                 Err.Raise 5, , "Unknown policy key."
         End Select
     ElseIf n = 5 Then
-        If a(2) = "" Or a(3) = "" Or a(4) = "" Or a(5) = "" Or a(4) >= a(5) Or a(8) = "" Then Err.Raise 5, , "Incomplete reservation."
+        If a(2) = "" Or a(3) = "" Or a(4) = "" Or a(5) = "" Or a(6) = "" Or a(5) >= a(6) Or a(9) = "" Then Err.Raise 5, , "Incomplete reservation."
         If Application.CountIf(W(2).Range("A8:A507"), CDbl(a(2))) <> 1 Then Err.Raise 5, , "Unknown resident ID."
-        If a(6) <> "従来" And a(6) <> "ユニット" Then Err.Raise 5, , "Invalid affiliation."
-        If Len(Trim$(a(7))) = 0 Then Err.Raise 5, , "Relationship required."
-        If InStr("|booked|completed|cancelled|no_show|", "|" & a(9) & "|") = 0 Then Err.Raise 5, , "Invalid reservation status."
+        If a(7) <> "従来" And a(7) <> "ユニット" Then Err.Raise 5, , "Invalid affiliation."
+        If Len(Trim$(a(8))) = 0 Then Err.Raise 5, , "Relationship required."
+        If InStr("|booked|completed|cancelled|no_show|", "|" & a(10) & "|") = 0 Then Err.Raise 5, , "Invalid reservation status."
     End If
 End Sub
 Private Function Canonical(ByVal n As Long) As String
@@ -257,21 +257,16 @@ Finish:
     W(4).Protect UserInterfaceOnly:=True
 End Sub
 Private Sub ReadDb(ByVal n As Long)
-    Dim lines As Variant, f As Variant, x() As Variant, i As Long, c As Long, r As Long, cols As Long
+    Dim lines As Variant, f As Variant, x() As Variant, i As Long, c As Long, r As Long
     lines = Split(Replace(ReadText(DbPath(n)), vbCrLf, vbLf), vbLf)
-    cols = NCols(n)
-    If n = 2 And lines(0) = "id,name,affiliation,status" Then
-        cols = 4
-    ElseIf lines(0) <> Header(n) Then
-        Err.Raise 5, , "Header mismatch: " & DbName(n)
-    End If
+    If lines(0) <> Header(n) Then Err.Raise 5, , "Header mismatch: " & DbName(n)
     ReDim x(1 To LastRow(n) - 7, 1 To NCols(n))
     For i = 1 To UBound(lines)
         If lines(i) = "" And i = UBound(lines) Then Exit For
-        f = ParseLine(CStr(lines(i)), cols)
+        f = ParseLine(CStr(lines(i)), NCols(n))
         r = r + 1
         If r > UBound(x, 1) Then Err.Raise 5, , "Row limit exceeded."
-        For c = 1 To cols
+        For c = 1 To NCols(n)
             x(r, c) = Decode(n, c, f(c))
         Next
     Next
@@ -370,7 +365,7 @@ Public Sub AddCurrent()
     If n <> 2 And n <> 3 Then Exit Sub
     r = NewRow(n)
     W(n).Cells(r, 1).Value2 = NextId(n)
-    If n = 2 Then W(n).Cells(r, 4).Value2 = "通常"
+    If n = 2 Then W(n).Cells(r, 5).Value2 = "通常"
     W(n).Cells(r, 2).Select
     Exit Sub
 Failed:
@@ -394,13 +389,14 @@ Public Sub RegisterVisit()
     r = NewRow(5)
     W(5).Cells(r, 1).Value2 = NextId(5)
     W(5).Cells(r, 2).Value2 = W(1).Range("L6").Value2
-    W(5).Cells(r, 3).Value2 = W(1).Range("B10").Value2
-    W(5).Cells(r, 4).Value2 = W(1).Range("D10").Value2
-    W(5).Cells(r, 5).Value2 = W(1).Range("F10").Value2
-    W(5).Cells(r, 6).Value2 = W(1).Range("F6").Value2
-    W(5).Cells(r, 7).Value2 = W(1).Range("H10").Value2
-    W(5).Cells(r, 8).Value2 = n
-    W(5).Cells(r, 9).Value2 = "予約済み"
+    W(5).Cells(r, 3).Value2 = W(1).Range("D6").Value2
+    W(5).Cells(r, 4).Value2 = W(1).Range("B10").Value2
+    W(5).Cells(r, 5).Value2 = W(1).Range("D10").Value2
+    W(5).Cells(r, 6).Value2 = W(1).Range("F10").Value2
+    W(5).Cells(r, 7).Value2 = W(1).Range("F6").Value2
+    W(5).Cells(r, 8).Value2 = W(1).Range("H10").Value2
+    W(5).Cells(r, 9).Value2 = n
+    W(5).Cells(r, 10).Value2 = "予約済み"
     SaveDb 5
     r = 0
     autoBusy = True
@@ -412,7 +408,7 @@ Public Sub RegisterVisit()
 Failed:
     why = Err.Description
     autoBusy = False
-    If r > 0 Then W(5).Range(W(5).Cells(r, 1), W(5).Cells(r, 9)).ClearContents
+    If r > 0 Then W(5).Range(W(5).Cells(r, 1), W(5).Cells(r, 10)).ClearContents
     MsgBox why, vbExclamation
 End Sub
 Public Sub UpdateVisitStatus()
@@ -426,13 +422,13 @@ Public Sub UpdateVisitStatus()
     If IsError(hit) Then Err.Raise 5, , "Reservation not found."
     r = CLng(hit) + 7
     If W(5).Cells(r, 2).Value2 <> W(1).Range("L6").Value2 Then Err.Raise 5, , "Select matching resident."
-    prev = W(5).Cells(r, 9).Value2
+    prev = W(5).Cells(r, 10).Value2
     If prev <> "予約済み" Then Err.Raise 5, , "Only booked reservations can change."
     st = W(1).Range("D13").Value2
     If st <> "取消" And st <> "実施済み" And st <> "来訪なし" Then Err.Raise 5, , "Invalid target status."
-    If st <> "取消" And CDbl(W(5).Cells(r, 3).Value2) > CDbl(Date) Then Err.Raise 5, , "Future visit cannot be completed."
+    If st <> "取消" And CDbl(W(5).Cells(r, 4).Value2) > CDbl(Date) Then Err.Raise 5, , "Future visit cannot be completed."
     If MsgBox(W(1).Range("D6").Value2 & " の予約 " & W(8).Range("B9").Value2 & " を " & st & " に変更しますか？", vbYesNo + vbDefaultButton2) <> vbYes Then Exit Sub
-    W(5).Cells(r, 9).Value2 = st
+    W(5).Cells(r, 10).Value2 = st
     SaveDb 5
     prev = ""
     autoBusy = True
@@ -446,7 +442,7 @@ Public Sub UpdateVisitStatus()
 Failed:
     why = Err.Description
     autoBusy = False
-    If r > 0 And prev <> "" Then W(5).Cells(r, 9).Value2 = prev
+    If r > 0 And prev <> "" Then W(5).Cells(r, 10).Value2 = prev
     MsgBox why, vbExclamation
 End Sub
 Public Sub ShowGuide(): W(8).Activate: End Sub
@@ -637,13 +633,14 @@ Private Sub SearchNext(ByVal apply As Boolean)
                 W(1).Range("P5").Value2 = d
                 W(1).Range("Q5").Value2 = start
                 W(1).Range("R5").Value2 = finish
-                SetNext Format$(CDate(d), "yyyy-mm-dd") & " " & Format$(start, "hh:mm") & "～" & Format$(finish, "hh:mm")
+                SetNext Format$(CDate(d), "yyyy-mm-dd")
+                If apply Then W(8).Range("B16").ClearContents
                 found = True
                 GoTo Restore
             End If
         End If
     Next
-    SetNext "1か月以内に予約可能枠なし"
+    SetNext "1か月以内に予約可能日なし"
 Restore:
     If saved And (Not found Or Not apply) Then
         W(8).Range("B15").Formula = originalDate

@@ -1,9 +1,16 @@
-# 面会管理 v0.10.0 — 開発プレビュー
+# 面会管理 v0.11.0 — 開発プレビュー
+
+## v0.11.0 最短予約可能日と予約データ
+
+- 最短予約可能日は、空き枠がある最も早い日付だけを表示。「最短日を入力」は日付のみ転記し、時間枠は別途選択する。時間枠制約、営業日、定員、および面会間隔は従来どおり判定する。
+- 入居者CSVの列順を `id,name,name_romaji,affiliation,status` に変更。予約CSVは `id,resident_id,name,date,start_time,end_time,affiliation_at_booking,relationship,visitors_count,status`。予約時の氏名を閲覧用に保存するが、照合・表示・予約制約は入居者IDを使用する。改姓しても履歴の氏名は予約時のまま。
+- 旧CSVとの後方互換処理を廃止。旧形式は読み込みエラーとなる。既存の実データをサンプルで上書きせず、バックアップ後にヘッダーと列順を変更する。
+- 架空予約55件（未来42件、過去・取消等13件）。2026-12-19起点の月間カレンダー確認用。デモの参照行数は入居者100、予約55、その他30。
 
 ## v0.10.0 氏名検索
 
 - 受付の同じ氏名欄で漢字・ローマ字・混在検索（例：`yama taro`、`山田 hanako`）。空白（全角・半角）区切りの部分一致AND、順序不問、大文字小文字を区別しない。最大8語。9語以上は対象者を自動確定せず、入力を案内する。
-- 100名の架空データすべてに `name_romaji` を登録。入居者管理シートで管理者が読みを確認・編集する。旧4列CSVはローマ字未登録として読み込める。読み込みだけではCSVを変更しない。入居者DBの明示的な保存時にバックアップを作り、5列形式で保存する。未登録でも漢字検索可能。既存予約やIDは変更不要。
+- 100名の架空データすべてに `name_romaji` を登録。入居者管理シートで管理者が読みを確認・編集する。ローマ字未登録でも漢字検索可能。
 - 実データには架空サンプルを上書きしない。ローマ字は読みを確認して登録する（自動推定しない）。
 
 ## v0.9.0 受付画面の操作
@@ -21,7 +28,7 @@
 - マクロの役割は入出力、DB編集・保存、予約登録、状態更新、画面遷移に限定。
 
 ## 現時点の成果物・制限
-- dist/面会管理_template.xlsx：架空データによる閲覧・判定デモ。マクロは未埋込、入力に応じて判定するがCSVへの書き戻し不可。デモの参照行数は入居者100行、その他DBは30行。
+- dist/面会管理_template.xlsx：架空データによる閲覧・判定デモ。マクロは未埋込、入力に応じて判定するがCSVへの書き戻し不可。デモの参照行数は入居者100行、予約55行、その他DBは30行。
 - src/build-windows.ps1：Windows Excel用XLSM生成ソース。開発PCにExcelが必要。Excelの「VBAプロジェクト オブジェクトモデルへのアクセスを信頼する」をビルド時にのみ有効化する。日本語Windowsでの検証を推奨。
 - src/build_libreoffice.py：Calc用ODS生成ソース。開発PCのLibreOfficeとUNO Pythonが必要（例：Debian/Ubuntuのpython3-uno）。Calc実行にはLibreOfficeのPythonスクリプトプロバイダーが必要。環境により追加のLibreOfficeコンポーネントが必要。
 - v0.3.0の両ビルダーは実機での動作確認未済。特にWindows Excelは現在の開発環境になく、CalcのUNO接続は現在の実行環境で確立できなかった。生成後、マクロの読み込み、シート保護、ボタン、CSV保存を実機検証すること。現時点は実運用版ではない。
@@ -30,10 +37,10 @@
 
 ## DB
 UTF-8 BOM CSV。db/は架空データの実行用コピー、sample_data/は開発テスト用。
-- resident_master.csv: id, name, affiliation, status, name_romaji（空欄可、検索用ローマ字）。statusは alive / end_of_life / hospitalized / discharged / deceased。idは不変、同姓同名はIDで区別。
+- resident_master.csv: id, name, name_romaji（空欄可、検索用ローマ字）, affiliation, status。statusは alive / end_of_life / hospitalized / discharged / deceased。idは不変、同姓同名はIDで区別。
 - visit_schedule.csv: id,date,day_of_week,start_time,end_time,affiliation,rule_type,capacity,description。日付と曜日は排他、どちらも空欄なら毎日。open=営業時間、slot=基本予約枠、closed=除外。open/closedの所属はALL可、slotは所属ごと。枠ごとの開始・終了により15/30/60分等を設定。定員はslotのみ、予約組数。
 - visit_policy.csv: key,value,description。min_gap_days=3、gap_mode=clear_days、max_future_bookings=1。clear_daysは丸3日空ける（15日実施なら19日以降）、date_differenceは日付差3日（18日以降）。
-- visit_reservations.csv: 予約ID、入居者ID、面会日、開始・終了、予約時所属、続柄、人数、status（booked/completed/cancelled/no_show）。取消も履歴に残す。
+- visit_reservations.csv: 予約ID、入居者ID、氏名（予約時の参考情報）、面会日、開始・終了、予約時所属、続柄、人数、status（booked/completed/cancelled/no_show）。取消も履歴に残す。
 - 所属は仮に「従来」「ユニット」としている。変更する場合はアダプターの検証値・選択肢も変更する。
 
 ## 判定
@@ -114,7 +121,7 @@ Gitには本番CSV、バックアップ、生成済みODS/XLSMを入れない。
 ### Git clone直後の試用
 
 初回のみ、db/ が存在しないことを確認して架空データをコピーする。既存の運用DBには実行しない。
-入居者サンプルは100名（ID 1〜100）。最初の6名と既存予約サンプルを維持し、山田姓2名など検索確認用の条件も維持している。既存の試用DBを100名版に更新するときは、架空データであることを確認し、UIを閉じてバックアップしてから sample_data/resident_master.csv を db/ にコピーする。
+入居者サンプルは100名（ID 1〜100）。最初の6名と既存予約サンプルを維持し、山田姓2名など検索確認用の条件も維持している。試用DBを更新するときは、架空データであることを確認し、UIを閉じてバックアップしてから sample_data/resident_master.csv と sample_data/visit_reservations.csv を db/ にコピーする。v0.11.0の両CSVはセットで更新が必要。
 
 ```bash
 git clone https://github.com/kdoi-algonauts/visit-manager.git

@@ -29,31 +29,39 @@ class DBTests(unittest.TestCase):
             self.assertEqual(sum(needle in r[1] for r in rows),expected)
     def test_roman_search_fixture(self):
         rows=self.data[0]
-        self.assertTrue(all(r[4] for r in rows))
+        self.assertTrue(all(r[2] for r in rows))
         for query,ids in (
             ("yamada",[1,2]),("yama taro",[1]),("taro yama",[1]),
             ("山田　太郎",[1]),("山田 HANAKO",[2]),("tamura sanae",[100]),
             ("*",[]),("not found",[])
         ):
-            hits=[r[0] for r in rows if all(word.lower() in (r[1]+" "+r[4]).lower() for word in query.split())]
+            hits=[r[0] for r in rows if all(word.lower() in (r[1]+" "+r[2]).lower() for word in query.split())]
             self.assertEqual(hits,ids,query)
-    def test_legacy_resident_csv_read_only_compatibility(self):
+    def test_old_header_rejected(self):
         with tempfile.TemporaryDirectory() as temp:
             p=Path(temp)/"resident_master.csv"
-            old="id,name,affiliation,status\n1,山田太郎,従来,alive\n"
+            old="id,name,affiliation,status,name_romaji\n1,山田太郎,従来,alive,yamada taro\n"
             p.write_text(old,encoding="utf-8-sig")
             with patch.object(a,"db_path",return_value=p):
-                self.assertEqual(a.read_rows(0),[(1,"山田太郎","従来","通常","")])
-                self.assertEqual(p.read_text(encoding="utf-8-sig"),old)
-                self.assertEqual(a.validated(0,a.read_rows(0)),[("1","山田太郎","従来","alive","")])
-                p.write_text(old.replace("alive","alive,extra"),encoding="utf-8-sig")
                 with self.assertRaises(ValueError):a.read_rows(0)
+                self.assertEqual(p.read_text(encoding="utf-8-sig"),old)
+    def test_reservation_samples_and_name_not_key(self):
+        people={r[0]:r for r in self.data[0]}
+        rows=self.data[3]
+        self.assertEqual(len(rows),55)
+        self.assertEqual(sum(r[9]=="予約済み" for r in rows),42)
+        self.assertTrue(all(r[2]==people[r[1]][1] for r in rows))
+        # A changed display name must not change the relational key.
+        r=rows[0]
+        stale=r[:2]+("旧姓の例",)+r[3:]
+        self.assertEqual(a.validate(3,[stale],{str(r[1])})[0][2],"旧姓の例")
+        with self.assertRaises(ValueError):a.validate(3,[stale],{"99999"})
     def test_duplicate(self):
         with self.assertRaises(ValueError):
             a.validate(0,self.data[0]+self.data[0][:1])
     def test_status(self):
         with self.assertRaises(KeyError):
-            a.decode(0,3,"unknown")
+            a.decode(0,4,"unknown")
     def test_script_exports(self):
         self.assertEqual(len(set(f.__name__ for f in a.g_exportedScripts)),len(a.g_exportedScripts))
 if __name__=="__main__":unittest.main()

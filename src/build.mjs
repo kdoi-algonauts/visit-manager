@@ -11,7 +11,8 @@ const dark='#254A59', amber='#FFF4D8', light='#E7EFF2';
 const col=(i)=>String.fromCharCode(65+i);
 const cell=(s,a,v)=>s.getRange(a).values=[[v]];
 const allFormulas={};
-const demoPeople=100;
+const demoPeople=100, demoVisits=55;
+const demoFormulas=new Map();
 const f=(s,a,v)=>{
   (allFormulas[s.name]??={})[a]=v;
   // The standalone dummy template contains 100 residents and 30 rows of the other DBs.
@@ -21,8 +22,10 @@ const f=(s,a,v)=>{
   }
   if(s!==ui || !/^(?:[A-F]|[P-R])(\d+)$/.test(a) || Number(a.slice(1))<=59){
     const demo=v.replace(/('入居者管理'!\$[A-Z]+\$8:\$[A-Z]+)\$507/g,(_,prefix)=>prefix+'$'+(7+demoPeople))
-                .replace(/\$507|\$207|\$3007/g,()=>'$37');
-    s.getRange(a).formulas=[[demo]];
+                .replace(/('予約管理'!\$[A-Z]+\$8:\$[A-Z]+)\$3007/g,(_,prefix)=>prefix+'$'+(7+demoVisits))
+                .replace(/\$507|\$207/g,()=>'$37').replace(/\$3007/g,()=>s===visits?'$'+(7+demoVisits):'$37');
+    if(!demoFormulas.has(s))demoFormulas.set(s,new Map());
+    demoFormulas.get(s).set(a,demo);
   }
 };
 function setup(s,widths,end){
@@ -46,28 +49,28 @@ function db(s,title,widths,headers,rows,last,editable){
   s.freezePanes.freezeRows(7);
 }
 console.log('start data');
-const pp=(await read('resident_master')).map(r=>[+r[0],r[1],r[2],jp[r[3]],r[4]||null]);
+const pp=(await read('resident_master')).map(r=>[+r[0],r[1],r[2]||null,r[3],jp[r[4]]]);
 const ss=(await read('visit_schedule')).map(r=>[+r[0],serial(r[1]),r[2]||null,time(r[3]),time(r[4]),r[5],r[6],r[7]?+r[7]:null,r[8]||null]);
 const pol=(await read('visit_policy')).map(r=>[r[0],isNaN(Number(r[1]))?r[1]:+r[1],r[2]]);
-const vv=(await read('visit_reservations')).map(r=>[+r[0],+r[1],serial(r[2]),time(r[3]),time(r[4]),r[5],r[6],+r[7],jp[r[8]]]);
-db(people,'入居者管理',[12,25,18,20,30,12],['ID','氏名','所属','状態','氏名ローマ字'],pp,limits.people,true);
+const vv=(await read('visit_reservations')).map(r=>[+r[0],+r[1],r[2],serial(r[3]),time(r[4]),time(r[5]),r[6],r[7],+r[8],jp[r[9]]]);
+db(people,'入居者管理',[12,25,30,18,20,12],['ID','氏名','氏名ローマ字','所属','状態'],pp,limits.people,true);
 db(schedule,'日時管理',[10,16,14,14,14,18,15,12,34,13,13],['ID','日付','曜日','開始','終了','所属','ルール','定員','説明'],ss,limits.schedule,true);
 db(policy,'制約設定',[27,20,66,15],['設定キー','設定値','説明'],pol,limits.policy,true);
-db(visits,'予約管理（閲覧）',[12,12,16,12,12,20,20,12,18,13],['予約ID','入居者ID','面会日','開始','終了','予約時所属','続柄','人数','状態'],vv,limits.visits,false);
+db(visits,'予約管理（閲覧）',[12,12,25,16,12,12,20,20,12,18,13],['予約ID','入居者ID','氏名（予約時）','面会日','開始','終了','予約時所属','続柄','人数','状態'],vv,limits.visits,false);
 cell(people,'A5','氏名・所属・状態・ローマ字（例：yamada taro）を編集する。');people.getRange('B8:E107').format.fill=amber;cell(schedule,'A5','open=営業時間 / slot=予約枠 / closed=除外。日付・曜日とも空欄なら毎日。');
 cell(policy,'A5','clear_days=丸日数を空ける / date_difference=日付差');
 cell(visits,'A5','予約登録・取消・実績確定は氏名検索画面で行う。');
-people.getRange('C8:C507').dataValidation={rule:{type:'list',values:['従来','ユニット']}};
-people.getRange('D8:D507').dataValidation={rule:{type:'list',values:['通常','看取り','入院中','退所済み','死亡']}};
+people.getRange('D8:D507').dataValidation={rule:{type:'list',values:['従来','ユニット']}};
+people.getRange('E8:E507').dataValidation={rule:{type:'list',values:['通常','看取り','入院中','退所済み','死亡']}};
 schedule.getRange('C8:C207').dataValidation={rule:{type:'list',values:['MON','TUE','WED','THU','FRI','SAT','SUN']}};
 schedule.getRange('F8:F207').dataValidation={rule:{type:'list',values:['ALL','従来','ユニット']}};
 schedule.getRange('G8:G207').dataValidation={rule:{type:'list',values:['open','slot','closed']}};
 schedule.getRange('B8:B207').setNumberFormat('yyyy-mm-dd');schedule.getRange('D8:E207').setNumberFormat('[h]:mm');
-visits.getRange('C8:C3007').setNumberFormat('yyyy-mm-dd');visits.getRange('D8:E3007').setNumberFormat('[h]:mm');
+visits.getRange('D8:D3007').setNumberFormat('yyyy-mm-dd');visits.getRange('E8:F3007').setNumberFormat('[h]:mm');
 setup(ui,[15,19,16,17,15,22,15,17,16,15,15],59);heading(ui,'面会管理 v'+version);
 cell(ui,'A3','DB状態');cell(ui,'I3','月間カレンダー');ui.getRange('I3:K3').format.fill=light;cell(ui,'B3','DEMO');cell(ui,'D3','DEMO=架空データ、READY=CSV読込済');
 cell(ui,'A4','対象者氏名');cell(ui,'B4','山田');input(ui,'B4');cell(ui,'C4','該当件数');
-cell(ui,'A6','選択中');cell(ui,'L4',1);cell(ui,'M4','山田');cell(ui,'F4','候補を選択');cell(ui,'H4','次回枠を検索・入力');cell(ui,'A5','次回可能枠');cell(ui,'A6','選択中');cell(ui,'C6','氏名');cell(ui,'E6','所属');cell(ui,'G6','状態');
+cell(ui,'A6','選択中');cell(ui,'L4',1);cell(ui,'M4','山田');cell(ui,'F4','候補を選択');cell(ui,'H4','最短日を検索・入力');cell(ui,'A5','最短予約可能日');cell(ui,'A6','選択中');cell(ui,'C6','氏名');cell(ui,'E6','所属');cell(ui,'G6','状態');
 cell(ui,'A7','未来予約数');cell(ui,'C7','最終面会日');cell(ui,'E7','未確定の過去');cell(ui,'G7','最短面会日');
 cell(ui,'A8','氏名は部分入力またはリスト。複数候補は氏名行から選択。予約欄はリストまたは枠選択。');
 cell(ui,'A9','予約登録・日時判定');header(ui,'A9:K9');
@@ -112,12 +115,12 @@ f(ui,'B6','=IF($L$6="","未選択","選択済")');
 f(ui,'U5','=EDATE(TODAY(),1)');
 f(ui,'B5','=IF($L$6="","対象者を選択",IF($L$7<>"",$L$7,IF(AND($L$5=$L$6,$M$5=$B$4),$N$5,"対象選択時に検索・再検索可")))');
 const find=c=>'INDEX('+P(c)+',MATCH($L$6,'+P('A')+',0))';
-f(ui,'D6','=IF('+valid+','+find('B')+',"")');f(ui,'F6','=IF('+valid+','+find('C')+',"")');f(ui,'H6','=IF('+valid+','+find('D')+',"")');
-f(ui,'B7','=IF('+valid+',COUNTIFS('+V('B')+',$L$6,'+V('C')+',">="&TODAY(),'+V('I')+',"予約済み"),"")');
+f(ui,'D6','=IF('+valid+','+find('B')+',"")');f(ui,'F6','=IF('+valid+','+find('D')+',"")');f(ui,'H6','=IF('+valid+','+find('E')+',"")');
+f(ui,'B7','=IF('+valid+',COUNTIFS('+V('B')+',$L$6,'+V('D')+',">="&TODAY(),'+V('J')+',"予約済み"),"")');
 // helper completed date avoids modern MAXIFS dependency
-const last='MAX('+V('K')+')';
+const last='MAX('+V('L')+')';
 f(ui,'D7','=IF('+valid+',IF('+last+'=0,"",'+last+'),"")');ui.getRange('D7').setNumberFormat('yyyy-mm-dd');
-f(ui,'F7','=IF('+valid+',COUNTIFS('+V('B')+',$L$6,'+V('C')+',"<"&TODAY(),'+V('I')+',"予約済み"),"")');
+f(ui,'F7','=IF('+valid+',COUNTIFS('+V('B')+',$L$6,'+V('D')+',"<"&TODAY(),'+V('J')+',"予約済み"),"")');
 const gap='VLOOKUP("min_gap_days",'+Q+',2,FALSE)',mode='VLOOKUP("gap_mode",'+Q+',2,FALSE)',max='VLOOKUP("max_future_bookings",'+Q+',2,FALSE)';
 f(ui,'H7','=IF('+valid+',IF($D$7="","",IFERROR($D$7+'+gap+'+IF('+mode+'="clear_days",1,0),"設定エラー")),"")');ui.getRange('H7').setNumberFormat('yyyy-mm-dd');
 // Ranks are worksheet row numbers, so SMALL/INDEX works without dynamic arrays.
@@ -133,20 +136,25 @@ people.getRange('F8:F107').formulas=Array.from({length:demoPeople},(_,i)=>{
   const r=i+8;
   const tokens=Array.from({length:8},(_,j)=>{
     const t=`'受付'!$H$${j+4}`;
-    return `OR(${t}="",ISNUMBER(FIND(${t},LOWER(B${r}&" "&E${r}))))`;
+    return `OR(${t}="",ISNUMBER(FIND(${t},LOWER(B${r}&" "&C${r}))))`;
   });
   return [`=IF(AND(A${r}<>"",'受付'!$G$4<>"",'受付'!$G$12="",${tokens.join(',')}),COUNTIF($F$7:F${r-1},">0")+1,0)`];
 });
 f(ui,'D4','=IF('+ready+',COUNTIF('+P('F')+',">0"),"")');
-cell(visits,'J7','未来予約行');cell(visits,'K7','最終実績用');cell(visits,'L7','更新対象行');
-visits.getRange('J8:L37').formulas=Array.from({length:30},(_,i)=>{let r=i+8;return ['=IF(AND(A'+r+'<>"",B'+r+'=\'氏名検索\'!$L$6,C'+r+'>=TODAY(),I'+r+'="予約済み"),COUNTIF($J$7:J'+(r-1)+',">0")+1,0)','=IF(AND(A'+r+'<>"",B'+r+'=\'氏名検索\'!$L$6,C'+r+'<=TODAY(),I'+r+'="実施済み"),C'+r+',0)','=IF(AND(A'+r+'<>"",B'+r+'=\'氏名検索\'!$L$6,I'+r+'="予約済み"),COUNTIF($L$7:L'+(r-1)+',">0")+1,0)']});
+cell(visits,'K7','未来予約行');cell(visits,'L7','最終実績用');cell(visits,'M7','更新対象行');
+visits.getRange('K8:M'+(7+demoVisits)).formulas=Array.from({length:demoVisits},(_,i)=>{
+ const r=i+8;
+ return [`=IF(AND(A${r}<>"",B${r}='氏名検索'!$L$6,D${r}>=TODAY(),J${r}="予約済み"),COUNTIF($K$7:K${r-1},">0")+1,0)`,
+ `=IF(AND(A${r}<>"",B${r}='氏名検索'!$L$6,D${r}<=TODAY(),J${r}="実施済み"),D${r},0)`,
+ `=IF(AND(A${r}<>"",B${r}='氏名検索'!$L$6,J${r}="予約済み"),COUNTIF($M$7:M${r-1},">0")+1,0)`];
+});
 cell(schedule,'J7','適用行');cell(schedule,'K7','枠行');
 schedule.getRange('J8:K37').formulas=Array.from({length:30},(_,i)=>{let r=i+8;return ['=IF(AND(A'+r+'<>"",OR(B'+r+'="",B'+r+'=\'氏名検索\'!$B$10),OR(C'+r+'="",C'+r+'=CHOOSE(WEEKDAY(\'氏名検索\'!$B$10,2),"MON","TUE","WED","THU","FRI","SAT","SUN")),OR(F'+r+'="ALL",F'+r+'=\'氏名検索\'!$F$6)),1,0)','=IF(AND(J'+r+'=1,G'+r+'="slot",F'+r+'=\'氏名検索\'!$F$6),COUNTIF($K$7:K'+(r-1)+',">0")+1,0)']});
 for(let i=0;i<20;i++){
  let r=17+i, idx=i+1;
  f(ui,'A'+r,'=IF(L'+r+'="","",'+idx+')');
- for(const [target,c] of [['L','A'],['B','B'],['C','C'],['D','D']])f(ui,target+r,'=IF(AND('+ready+',COUNTIF('+P('F')+',">0")>='+idx+'),INDEX('+P(c)+',MATCH('+idx+','+P('F')+',0)),"")');
- for(const [target,c] of [['F','A'],['G','C'],['H','D'],['I','E'],['J','G'],['K','H']])f(ui,target+r,'=IF(AND('+valid+',COUNTIF('+V('J')+',">0")>='+idx+'),INDEX('+V(c)+',MATCH('+idx+','+V('J')+',0)),"")');
+ for(const [target,c] of [['L','A'],['B','B'],['C','D'],['D','E']])f(ui,target+r,'=IF(AND('+ready+',COUNTIF('+P('F')+',">0")>='+idx+'),INDEX('+P(c)+',MATCH('+idx+','+P('F')+',0)),"")');
+ for(const [target,c] of [['F','A'],['G','D'],['H','E'],['I','F'],['J','H'],['K','I']])f(ui,target+r,'=IF(AND('+valid+',COUNTIF('+V('K')+',">0")>='+idx+'),INDEX('+V(c)+',MATCH('+idx+','+V('K')+',0)),"")');
  let t=40+i;
  for(const [target,c] of [['A','A'],['B','D'],['C','E'],['D','H']])f(ui,target+t,'=IF(AND('+valid+',COUNTIF('+S('K')+',">0")>='+idx+'),INDEX('+S(c)+',MATCH('+idx+','+S('K')+',0)),"")');
 }
@@ -162,14 +170,14 @@ for(let i=0;i<200;i++){
  const r=40+i;
  f(ui,'P'+r,'=IF($H$6="看取り",IF('+i+'<96,'+i+'/96,""),IF(A'+r+'="","",B'+r+'))');
  f(ui,'Q'+r,'=IF($H$6="看取り",IF('+i+'<96,'+(i+1)+'/96,""),IF(A'+r+'="","",C'+r+'))');
- f(ui,'R'+r,'=IFERROR(IF(AND('+valid+',COUNTIF('+V('L')+',">0")>='+ (i+1) +'),INDEX('+V('A')+',MATCH('+(i+1)+','+V('L')+',0)),""),"")');
+ f(ui,'R'+r,'=IFERROR(IF(AND('+valid+',COUNTIF('+V('M')+',">0")>='+ (i+1) +'),INDEX('+V('A')+',MATCH('+(i+1)+','+V('M')+',0)),""),"")');
 }
 ui.getRange('G17:G36').setNumberFormat('yyyy-mm-dd');ui.getRange('H17:I36').setNumberFormat('[h]:mm');ui.getRange('B40:C239').setNumberFormat('[h]:mm');
 const open=(a,b)=>'COUNTIFS('+S('J')+',1,'+S('G')+',"open",'+S('D')+',"<="&'+a+','+S('E')+',">="&'+b+')';
 const close=(a,b)=>'COUNTIFS('+S('J')+',1,'+S('G')+',"closed",'+S('D')+',"<"&'+b+','+S('E')+',">"&'+a+')';
 const slot=(a,b)=>'COUNTIFS('+S('J')+',1,'+S('G')+',"slot",'+S('F')+',$F$6,'+S('D')+','+a+','+S('E')+','+b+')';
 const capacity=(a,b)=>'SUMIFS('+S('H')+','+S('J')+',1,'+S('G')+',"slot",'+S('F')+',$F$6,'+S('D')+','+a+','+S('E')+','+b+')';
-const occupancy=(a,b)=>['予約済み','実施済み'].map(status=>'COUNTIFS('+V('C')+',$B$10,'+V('F')+',$F$6,'+V('D')+',"<"&'+b+','+V('E')+',">"&'+a+','+V('I')+',"'+status+'")').join('+');
+const occupancy=(a,b)=>['予約済み','実施済み'].map(status=>'COUNTIFS('+V('D')+',$B$10,'+V('G')+',$F$6,'+V('E')+',"<"&'+b+','+V('F')+',">"&'+a+','+V('J')+',"'+status+'")').join('+');
 function decision(a,b){
  return '=IFERROR(IF(NOT('+valid+'),"対象者未選択",IF(OR($H$6="入院中",$H$6="退所済み",$H$6="死亡"),"対象者状態で不可",IF(NOT(AND(ISNUMBER($B$10),ISNUMBER('+a+'),ISNUMBER('+b+'),'+a+'>=0,'+b+'<=1,'+b+'>'+a+',$B$10+'+a+'>=NOW())),"日時入力確認",IF($H$6="看取り","可能（看取り）",IF($H$6<>"通常","状態不明",IF('+slot(a,b)+'<>1,"基本枠不一致",IF('+open(a,b)+'=0,"営業時間外",IF('+close(a,b)+'>0,"日時除外",IF($B$7>='+max+',"未来予約あり",IF(AND($D$7<>"",$B$10<$H$7),"面会間隔不足",IF(('+occupancy(a,b)+')>='+capacity(a,b)+',"満枠","可能"))))))))))),"設定・データ確認")';
 }
@@ -183,20 +191,19 @@ setup(cal,[29,29,29,29,29,29,29],54);
 heading(cal,'向こう1か月の面会予定');
 cell(cal,'A3','期間');f(cal,'B3','=TODAY()');cell(cal,'C3','～');f(cal,'D3','='+U('U$5')+'-1');
 cal.getRange('B3').setNumberFormat('yyyy-mm-dd');cal.getRange('D3').setNumberFormat('yyyy-mm-dd');
-cell(cal,'E3','予定・実施件数');f(cal,'F3','=IF('+validCalendar+',COUNTIF('+V('M')+',">0"),"")');cell(cal,'G3','氏名検索へ');
-cell(cal,'A4','強調対象者');f(cal,'H4','=IF(ISNUMBER('+U('L$6')+'),'+U('L$6')+',"")');f(cal,'B4','=IF(ISNUMBER($H$4),'+U('D$6')+',"指定なし（全員）")');cell(cal,'C4','次回可能枠');f(cal,'D4','=IF(ISNUMBER($H$4),'+U('B$5')+',"")');cell(cal,'G4','全件一覧');
-cell(cal,'A5','全員の予約済み・実施済み（済）を表示。太字は強調対象者、緑は未登録の次回候補。1日5件を超える場合は全件一覧へ。');
+cell(cal,'E3','予定・実施件数');f(cal,'F3','=IF('+validCalendar+',COUNTIF('+V('N')+',">0"),"")');cell(cal,'G3','氏名検索へ');
+cell(cal,'A4','強調対象者');f(cal,'H4','=IF(ISNUMBER('+U('L$6')+'),'+U('L$6')+',"")');f(cal,'B4','=IF(ISNUMBER($H$4),'+U('D$6')+',"指定なし（全員）")');cell(cal,'C4','最短予約可能日');f(cal,'D4','=IF(ISNUMBER($H$4),'+U('B$5')+',"")');cell(cal,'G4','全件一覧');
+cell(cal,'A5','全員の予約済み・実施済み（済）を表示。太字は強調対象者、緑は最短予約可能日。1日5件を超える場合は全件一覧へ。');
 cal.getRange('G3:G4').format.fill=light;cal.getRange('A3:G4').format.rowHeight=24;
 header(cal,'A6:G6');cal.getRange('A6:G6').values=[['月','火','水','木','金','土','日']];
-cell(visits,'M7','月間日別キー');cell(visits,'N7','入居者名');cell(visits,'O7','カレンダー表示');cell(visits,'P7','月間並び順');
-for(let r=8;r<=37;r++){
-  
-  const cnt=(st,rangeEnd,earlier)=> 'COUNTIFS($C$8:$C'+(earlier?'$':'')+rangeEnd+',C'+r+',$D$8:$D'+(earlier?'$':'')+rangeEnd+','+(earlier?'"<"&D'+r:'D'+r)+',$I$8:$I'+(earlier?'$':'')+rangeEnd+',"'+st+'")';
+cell(visits,'N7','月間日別キー');cell(visits,'O7','入居者名');cell(visits,'P7','カレンダー表示');cell(visits,'Q7','月間並び順');
+for(let r=8;r<=7+demoVisits;r++){
+  const cnt=(st,rangeEnd,earlier)=> 'COUNTIFS($D$8:$D'+(earlier?'$':'')+rangeEnd+',D'+r+',$E$8:$E'+(earlier?'$':'')+rangeEnd+','+(earlier?'"<"&E'+r:'E'+r)+',$J$8:$J'+(earlier?'$':'')+rangeEnd+',"'+st+'")';
   const rank=['予約済み','実施済み'].map(st=>cnt(st,3007,true)+'+'+cnt(st,r,false)).join('+');
-  f(visits,'M'+r,'=IF(AND(A'+r+'<>"",OR(I'+r+'="予約済み",I'+r+'="実施済み"),C'+r+'>=TODAY(),C'+r+'<'+U('U$5')+'),C'+r+'*10000+'+rank+',0)');
-  f(visits,'N'+r,'=IF(M'+r+'=0,"",IFERROR(INDEX('+P('B')+',MATCH(B'+r+','+P('A')+',0)),"入居者不明"))');
-  f(visits,'O'+r,'=IF(M'+r+'=0,"",TEXT(D'+r+',"hh:mm")&"–"&TEXT(E'+r+',"hh:mm")&" "&N'+r+'&IF(I'+r+'="実施済み","（済）",""))');
-  f(visits,'P'+r,'=IF(M'+r+'=0,0,COUNTIFS($M$8:$M$3007,">0",$M$8:$M$3007,"<"&M'+r+')+1)');
+  f(visits,'N'+r,'=IF(AND(A'+r+'<>"",OR(J'+r+'="予約済み",J'+r+'="実施済み"),D'+r+'>=TODAY(),D'+r+'<'+U('U$5')+'),D'+r+'*10000+'+rank+',0)');
+  f(visits,'O'+r,'=IF(N'+r+'=0,"",IFERROR(INDEX('+P('B')+',MATCH(B'+r+','+P('A')+',0)),"入居者不明"))');
+  f(visits,'P'+r,'=IF(N'+r+'=0,"",TEXT(E'+r+',"hh:mm")&"–"&TEXT(F'+r+',"hh:mm")&" "&O'+r+'&IF(J'+r+'="実施済み","（済）",""))');
+  f(visits,'Q'+r,'=IF(N'+r+'=0,0,COUNTIFS($N$8:$N$3007,">0",$N$8:$N$3007,"<"&N'+r+')+1)');
 }
 const marker='AND('+validCalendar+','+U('L$6')+'<>"",'+U('L$5')+'='+U('L$6')+','+U('M$5')+'='+U('B$4')+','+U('P$5')+'>0,'+U('P$5')+'+'+U('Q$5')+'>=NOW())';
 for(let week=0;week<6;week++){
@@ -208,14 +215,14 @@ for(let week=0;week<6;week++){
  for(let day=0;day<7;day++){
    const c=col(day),a=c+row,raw='$B$3-WEEKDAY($B$3,2)+1+'+(7*week+day);
    f(cal,a,'=IF(AND('+raw+'>=$B$3,'+raw+'<=$D$3),'+raw+',"")');cal.getRange(a).setNumberFormat('m/d');
-   f(cal,c+(row+1),'=IF(AND('+marker+','+a+'='+U('P$5')+'),"次回候補 "&TEXT('+U('Q$5')+',"hh:mm")&"～"&TEXT('+U('R$5')+',"hh:mm"),"")');
+   f(cal,c+(row+1),'=IF(AND('+marker+','+a+'='+U('P$5')+'),"最短予約可能日","")');
    for(let j=1;j<=5;j++){
      const display=c+(row+1+j), id=col(day+7)+(row+1+j);
-     const lookup='MATCH('+a+'*10000+'+j+','+V('M')+',0)';
-     f(cal,display,'=IF(OR('+a+'="",NOT('+validCalendar+')),"",IFERROR(INDEX('+V('O')+','+lookup+'),""))');
+     const lookup='MATCH('+a+'*10000+'+j+','+V('N')+',0)';
+     f(cal,display,'=IF(OR('+a+'="",NOT('+validCalendar+')),"",IFERROR(INDEX('+V('P')+','+lookup+'),""))');
      f(cal,id,'=IF('+display+'="","",IFERROR(INDEX('+V('B')+','+lookup+'),""))');
    }
-   const daily='COUNTIFS('+V('M')+',">"&'+a+'*10000,'+V('M')+',"<"&('+a+'+1)*10000)';
+   const daily='COUNTIFS('+V('N')+',">"&'+a+'*10000,'+V('N')+',"<"&('+a+'+1)*10000)';
    f(cal,c+(row+7),'=IF(OR('+a+'="",NOT('+validCalendar+')),"",IF('+daily+'>5,"他"&('+daily+'-5)&"件（全件一覧）",""))');
  }
  cal.getRange('A'+(row+1)+':G'+(row+1)).conditionalFormats.addCustom('=A'+(row+1)+'<>""',{fill:'#D9F0DC',font:{bold:true,color:'#17602B'}});
@@ -229,10 +236,10 @@ month.getRange('B3').setNumberFormat('yyyy-mm-dd');month.getRange('D3').setNumbe
 cell(month,'A4','強調対象者');f(month,'B4',"='月間カレンダー'!B4");f(month,'J4',"=IF(ISNUMBER('月間カレンダー'!H4),'月間カレンダー'!H4,\"\")");
 cell(month,'A5','全員の予約済み・期間内の実施済みを日時順で掲載。太字は強調対象者。全件一覧ボタンから印刷範囲を更新。');
 header(month,'A7:H7');month.getRange('A7:H7').values=[['日付','開始','終了','氏名','予約時所属','続柄','人数','状態']];
-for(let r=8;r<=37;r++){
- f(month,'I'+r,'=IF(AND(ISNUMBER($F$3),ROW()-7<=$F$3),IFERROR(MATCH(ROW()-7,'+V('P')+',0),""),"")');
+for(let r=8;r<=7+demoVisits;r++){
+ f(month,'I'+r,'=IF(AND(ISNUMBER($F$3),ROW()-7<=$F$3),IFERROR(MATCH(ROW()-7,'+V('Q')+',0),""),"")');
  f(month,'J'+r,'=IF($I'+r+'="","",INDEX('+V('B')+',$I'+r+'))');
- for(const [a,c] of [['A','C'],['B','D'],['C','E'],['D','N'],['E','F'],['F','G'],['G','H'],['H','I']])f(month,a+r,'=IF($I'+r+'="","",INDEX('+V(c)+',$I'+r+'))');
+ for(const [a,c] of [['A','D'],['B','E'],['C','F'],['D','O'],['E','G'],['F','H'],['G','I'],['H','J']])f(month,a+r,'=IF($I'+r+'="","",INDEX('+V(c)+',$I'+r+'))');
 }
 month.getRange('A8:H3007').conditionalFormats.addCustom('=AND(ISNUMBER($J$4),$J8=$J$4,$I8<>"")',{font:{bold:true}});
 month.getRange('A8:A3007').setNumberFormat('yyyy-mm-dd');month.getRange('B8:C3007').setNumberFormat('[h]:mm');month.freezePanes.freezeRows(7);
@@ -243,7 +250,7 @@ ui.getRange('A38:K38').format.fill=light;
 
 // The visible reception sheet owns all user input; the former search sheet is
 // a hidden calculation engine. No duplicated business decision formulas.
-setup(guide,[23,17,17,17,17,17],30);
+setup(guide,[25,17,17,17,17,17],30);
 guide.getRange('A1:F30').format.rowHeight=23;
 function panel(addr,label,{fill='#F2F5F6',ink=dark,bold=false,size=11,border=false,align='left'}={}){
  const rr=guide.getRange(addr);if(addr.includes(':'))rr.merge();rr.values=[[label]];
@@ -282,7 +289,7 @@ label('A10','変更状態');field('B10:F10','取消');
 link('B11:F11','状態更新');
 label('A12','面会実績');
 out('B12:F12','=IF('+e('L6')+'="","",IF('+e('D7')+'="","最終面会なし","最終面会 "&TEXT('+e('D7')+',"yyyy-mm-dd"))&IF('+e('F7')+'>0,"　過去未確定 "&'+e('F7')+'&" 件",""))');
-label('A13','次回可能枠');out('B13:D13',show('B5'));link('E13:F13','次回枠を入力');
+label('A13','最短予約可能日');out('B13:D13',show('B5'));link('E13:F13','最短日を入力');
 guide.getRange('A13:F13').format.rowHeight=30;
 band('A14:F14','新規予約');
 for(const [r,t,v] of [[15,'希望日',serial('2026-12-20')],[16,'希望時間枠','10:30～11:00'],[17,'開始時刻（看取り）',time('10:30')],[18,'終了時刻（看取り）',time('11:00')],[20,'続柄','長男'],[21,'人数',2]]){
@@ -312,14 +319,14 @@ f(guide,'V11','=IF(AND(V7=1,V8=0),1,0)');
 for(let i=0;i<500;i++){
  const r=40+i, m=17+i, p=8+i;
  const ref=c=>"'入居者管理'!"+c+p;
- f(guide,'P'+r,'=IF('+ref('A')+'="","",'+ref('B')+'&" / "&'+ref('C')+'&" / "&'+ref('D')+'&IF(COUNTIFS('+P('B')+','+ref('B')+','+P('C')+','+ref('C')+','+P('D')+','+ref('D')+')>1," （識別 "&'+ref('A')+'&"）",""))');
+ f(guide,'P'+r,'=IF('+ref('A')+'="","",'+ref('B')+'&" / "&'+ref('D')+'&" / "&'+ref('E')+'&IF(COUNTIFS('+P('B')+','+ref('B')+','+P('D')+','+ref('D')+','+P('E')+','+ref('E')+')>1," （識別 "&'+ref('A')+'&"）",""))');
  f(guide,'V'+r,'=IF(AND(P'+r+'<>"",P'+r+'=$B$4),'+(i+1)+',0)');
  f(guide,'M'+m,'=IF($B$4="",P'+r+',IFERROR(INDEX($P$40:$P$539,MATCH('+(i+1)+','+P('F')+',0)),""))');
 }
 f(guide,'V4','=MAX($V$40:$V$539)');
 for(let i=0;i<200;i++){
  const r=40+i,h='MATCH('+e('R'+r)+','+V('A')+',0)';
- f(guide,'N'+r,'=IFERROR(IF('+e('R'+r)+'="","",TEXT(INDEX('+V('C')+','+h+'),"yyyy-mm-dd")&" "&TEXT(INDEX('+V('D')+','+h+'),"hh:mm")&"～"&TEXT(INDEX('+V('E')+','+h+'),"hh:mm")&" （予約"&'+e('R'+r)+'&"）"),"")');
+ f(guide,'N'+r,'=IFERROR(IF('+e('R'+r)+'="","",TEXT(INDEX('+V('D')+','+h+'),"yyyy-mm-dd")&" "&TEXT(INDEX('+V('E')+','+h+'),"hh:mm")&"～"&TEXT(INDEX('+V('F')+','+h+'),"hh:mm")&" （予約"&'+e('R'+r)+'&"）"),"")');
  for(const [a,b] of [['R','P'],['S','Q']])f(guide,a+r,show(b+r));
  f(guide,'W'+r,'=IF('+e('A'+r)+'="","",TEXT('+e('B'+r)+',"[h]:mm")&"～"&TEXT('+e('C'+r)+',"[h]:mm"))');
 
@@ -339,6 +346,25 @@ for(const s of [people,schedule,policy,visits,cal,month]){
  cell(s,'A1','受付へ');s.getRange('A1:B1').format.fill=light;s.getRange('A1:B1').format.rowHeight=23;
 }
 
+console.log('write formula batches');
+for(const [sheet,formulas] of demoFormulas){
+ const byCol=new Map();
+ for(const [addr,formula] of formulas){
+   const [,c,r]=addr.match(/^([A-Z]+)([0-9]+)$/);
+   if(!byCol.has(c))byCol.set(c,[]);
+   byCol.get(c).push([Number(r),formula]);
+ }
+ for(const [c,rows] of byCol){
+   let first=0,last=0,values=[];
+   const flush=()=>{if(values.length)sheet.getRange(c+first+':'+c+last).formulas=values;};
+   for(const [r,f] of rows.sort((a,b)=>a[0]-b[0])){
+     if(values.length && r!==last+1){flush();values=[];}
+     if(!values.length)first=r;
+     last=r;values.push([f]);
+   }
+   flush();
+ }
+}
 console.log('recalculate');
 w.recalculate();
 console.log((await w.inspect({kind:'table',range:'氏名検索!A3:K11',include:'values,formulas',tableMaxRows:9,tableMaxCols:11,maxChars:6000})).ndjson);
@@ -346,8 +372,8 @@ console.log((await w.inspect({kind:'table',range:'月間カレンダー!A3:G15',
 console.log((await w.inspect({kind:'table',range:'月間予約一覧!A7:H12',include:'values',tableMaxRows:6,tableMaxCols:8})).ndjson);
 console.log((await w.inspect({kind:'table',range:'氏名検索!A40:F46',include:'values',tableMaxRows:7,tableMaxCols:6})).ndjson);
 console.log("error scan",(await w.inspect({kind:"match",searchTerm:"#REF!|#DIV/0!|#VALUE!|#NAME\\?|#N/A|#NUM!|#NULL!",options:{useRegex:true,maxResults:10}})).ndjson);
-for(const [s,r,n] of [[guide,'A1:F23','guide'],[ui,'A1:K22','main'],[cal,'A1:G30','calendar'],[month,'A1:H13','month-list'],[ui,'A38:K47','slots'],[people,'A1:E15','resident'],[schedule,'A1:I17','schedule'],[policy,'A1:D12','policy'],[visits,'A1:I15','reservations']]){
- const image=await w.render({sheetName:s.name,range:r,scale:1,format:'png'});await fs.writeFile(path.join(root,'../v0100-'+n+'.png'),new Uint8Array(await image.arrayBuffer()));
+for(const [s,r,n] of [[guide,'A1:F23','guide'],[ui,'A1:K22','main'],[cal,'A1:G30','calendar'],[month,'A1:H13','month-list'],[ui,'A38:K47','slots'],[people,'A1:E15','resident'],[schedule,'A1:I17','schedule'],[policy,'A1:D12','policy'],[visits,'A1:J15','reservations']]){
+ const image=await w.render({sheetName:s.name,range:r,scale:1,format:'png'});await fs.writeFile(path.join(root,'../v0110-'+n+'.png'),new Uint8Array(await image.arrayBuffer()));
 }
 if(process.env.VISIT_TEST_SAMPLE==='1'){
 cell(guide,'B4','佐藤');w.recalculate();console.log("single-name",ui.getRange('L6').values,ui.getRange('D6').values);
@@ -388,16 +414,16 @@ cell(guide,'B16','11:00～11:30');w.recalculate();assertion("full",ui.getRange('
 cell(guide,'B15',serial('2026-12-25'));w.recalculate();assertion("closed",ui.getRange('B11').values[0][0],"日時除外");
 cell(guide,'B4','山田花子');w.recalculate();
 assertion("selected calendar id",cal.getRange('H4').values[0][0],2);
-assertion("calendar all count selected",cal.getRange('F3').values[0][0],2);
+assertion("calendar all count selected",cal.getRange('F3').values[0][0],42);
 assertion("calendar first booking id",cal.getRange('N9').values[0][0],2);
 assertion("calendar other booking id",cal.getRange('I17').values[0][0],1);
 assertion("monthly selected id",month.getRange('J4').values[0][0],2);
 assertion("monthly other booking id",month.getRange('J9').values[0][0],1);
 cell(guide,'B4','');w.recalculate();
-assertion("calendar all count no selection",cal.getRange('F3').values[0][0],2);
+assertion("calendar all count no selection",cal.getRange('F3').values[0][0],42);
 assertion("no selected id",cal.getRange('H4').values[0][0],"");
 assertion("no selected next slot",cal.getRange('D4').values[0][0],"");
-assertion("monthly all count no selection",month.getRange('F3').values[0][0],2);
+assertion("monthly all count no selection",month.getRange('F3').values[0][0],42);
 cell(guide,'B4','山田花子');w.recalculate();assertion("end-of-life",ui.getRange('L7').values[0][0],"随時可（看取り）");
 cell(guide,'B4','鈴木');w.recalculate();assertion("hospitalized",ui.getRange('L7').values[0][0],"対象者状態で不可");
 cell(guide,'B15',serial('2026-12-20'));cell(guide,'B16','10:30～11:00');
