@@ -446,7 +446,7 @@ Public Sub RegisterVisit()
     If result <> "可能" And result <> "可能（看取り）" Then Err.Raise 5, , "Not available: " & result
     n = PositiveInt(W(1).Range("J10").Value2)
     If Application.CountIf(W(1).Range("T40:T51"), W(1).Range("H10").Value2) <> 1 Then Err.Raise 5, , "続柄をリストから選択してください。"
-    If MsgBox("Register visit for " & W(1).Range("D6").Value2 & "?", vbYesNo + vbQuestion) <> vbYes Then Exit Sub
+    If MsgBox(W(8).Range("C25").Value2 & vbCrLf & W(1).Range("D6").Value2 & " " & Format(W(1).Range("B10"), "yyyy/mm/dd") & " " & Format(W(1).Range("D10"), "hh:mm") & "～" & Format(W(1).Range("F10"), "hh:mm") & " " & W(1).Range("H10") & " " & n & "名を確定しますか？", vbYesNo + vbQuestion + vbDefaultButton2) <> vbYes Then Exit Sub
     changeId = Val(W(8).Range("X4").Value2)
     If changeId > 0 Then
         hit = Application.Match(changeId, W(5).Range("A8:A" & LastRow(5)), 0)
@@ -748,6 +748,7 @@ Private Sub PositionButton(ByVal name As String, ByVal addr As String, ByVal sho
     Dim btn As Shape, rng As Range
     Set btn = W(8).Shapes(name)
     Set rng = W(8).Range(addr)
+    If name = "RegisterVisit" Then btn.TextFrame.Characters.Text = IIf(Val(W(8).Range("X4").Value2) > 0, "変更を確定", "予約を確定")
     btn.Visible = IIf(shown, msoTrue, msoFalse)
     If shown Then
         btn.Left = rng.Left + 1: btn.Top = rng.Top + 1
@@ -763,7 +764,13 @@ Public Sub HomeChanged()
         ResetNameInput
     Else
         If Not EnforceMinimumDate(True) Then
-            If W(8).Range("B15").Value2 <> W(8).Range("V12").Value2 Then ClearDraft
+            If W(8).Range("B15").Value2 <> W(8).Range("V12").Value2 Then
+                If Val(W(8).Range("X4").Value2) > 0 Then
+                    W(8).Range("B16:F18").ClearContents
+                Else
+                    ClearDraft
+                End If
+            End If
         End If
         RefreshUI
     End If
@@ -1159,11 +1166,33 @@ Public Sub StartChange()
     If IsError(hit) Then Err.Raise 5, , "予約を選択してください。"
     r = CLng(hit) + 7
     If W(5).Cells(r, 2).Value2 <> W(1).Range("L6").Value2 Or W(5).Cells(r, 10).Value2 <> "予約済み" Or W(5).Cells(r, 4).Value2 < CDbl(Date) Then Err.Raise 5, , "未来予約を選択してください。"
+    autoBusy = True
     W(8).Range("X4").Value2 = rid
-    W(8).Range("C25").Value2 = "日時変更中: 元の予約は確定まで維持"
-    ClearDraft: RefreshNext
+    W(8).Range("C25").Value2 = "変更前 " & Format(W(5).Cells(r, 4), "mm/dd") & " " & Format(W(5).Cells(r, 5), "hh:mm") & "～" & Format(W(5).Cells(r, 6), "hh:mm") & " " & W(5).Cells(r, 8) & " " & W(5).Cells(r, 9) & "名"
+    ClearDraft
+    W(8).Range("B15").Value2 = W(5).Cells(r, 4).Value2
+    RefreshNext
+    If W(8).Range("B15").Value2 = W(5).Cells(r, 4).Value2 Then
+        If W(1).Range("H6").Value2 = "看取り" Then
+            W(8).Range("B17").Value2 = W(5).Cells(r, 5).Value2
+            W(8).Range("B18").Value2 = W(5).Cells(r, 6).Value2
+        Else
+            Dim i As Long
+            For i = 40 To 239
+                If W(1).Cells(i, 2).Value2 = W(5).Cells(r, 5).Value2 And W(1).Cells(i, 3).Value2 = W(5).Cells(r, 6).Value2 Then
+                    W(8).Range("B16").Value2 = W(8).Cells(i, 23).Value2
+                    Exit For
+                End If
+            Next
+        End If
+    End If
+    W(8).Range("B20").Value2 = W(5).Cells(r, 8).Value2
+    W(8).Range("B21").Value2 = W(5).Cells(r, 9).Value2
+    RefreshUI
+    autoBusy = False
     Exit Sub
 Failed:
+    autoBusy = False
     MsgBox Err.Description, vbExclamation
 End Sub
 Private Function WarnSettings(ByVal n As Long) As Boolean

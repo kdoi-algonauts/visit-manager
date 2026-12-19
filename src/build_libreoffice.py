@@ -155,7 +155,7 @@ def configure(d):
     button(7,"A24","バックアップ出力","manual_backup")
     sh[7].getCellRangeByName("B24:F24").merge(True)
     sh[7].getCellRangeByName("B24").String="未出力"
-    button(7,"A25:B25","日時変更 / 中止","start_change")
+    button(7,"A25:B25","変更 / 中止","start_change")
     sh[7].getCellRangeByName("C25:F25").merge(True)
     sh[7].getCellRangeByName("X4").Value=0
     sh[7].Columns.getByIndex(23).IsVisible=False

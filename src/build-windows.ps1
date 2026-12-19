@@ -133,7 +133,7 @@ try {
     Add-Button $guide "A24" "バックアップ出力" "BackupNow"
     $guide.Range("B24:F24").Merge()
     $guide.Range("B24").Value2 = "未出力"
-    Add-Button $guide "A25:B25" "日時変更 / 中止" "StartChange"
+    Add-Button $guide "A25:B25" "変更 / 中止" "StartChange"
     $guide.Range("C25:F25").Merge()
     $guide.Range("X4").Value2 = 0
     $guide.Range("X:X").EntireColumn.Hidden = $true

@@ -378,6 +378,7 @@ def refresh_ui():
         if model is None or model.Name not in UI_BUTTONS:continue
         flag,addr=UI_BUTTONS[model.Name];shown=flags[flag]
         rng=s.getCellRangeByName(addr)
+        if model.Name=="register_visit":model.Label="変更を確定" if cell(7,"X4").Value else "予約を確定"
         model.Enabled=shown
         try:
             props=shape.getPropertySetInfo()
@@ -520,6 +521,8 @@ def register_visit(*args):
     row=(max((positive(r[0]) for r in rows),default=0)+1,positive(cell(0,"L6").Value),text(cell(0,"D6").String),
          cell(0,"B10").Value,cell(0,"D10").Value,cell(0,"F10").Value,cell(0,"F6").String,
          relation,positive(cell(0,"J10").Value),"予約済み")
+    before=cell(7,"C25").String if change_id else "新規予約"
+    if not confirm(f"{before}\n{row[2]} {(EPOCH+timedelta(days=row[3])):%Y/%m/%d} {fmt_time(row[4])}～{fmt_time(row[5])} {relation} {row[8]}名\n確定しますか？"):return
     updated=[r[:9]+("取消",) if change_id and r[0]==change_id else r for r in rows]+[row]
     commit_visit_rows(rows,updated)
     clear_change();clear_draft();refresh_next();notify("予約変更完了" if change_id else "予約登録完了")
@@ -640,7 +643,10 @@ def _name_changed(*args):
 @action
 def _input_changed(*args):
     if enforce_minimum_date(True):return
-    if input_cell("B10").Value!=cell(7,"V12").Value:clear_draft()
+    if input_cell("B10").Value!=cell(7,"V12").Value:
+        if cell(7,"X4").Value:
+            for key in ("SLOT","D10","F10"):input_cell(key).String=""
+        else:clear_draft()
 
 def enforce_minimum_date(show_error):
     """Reject early dates (including pasted dates), keep the date list optional.
@@ -932,8 +938,21 @@ def start_change(*args):
     old=next((r for r in raw_rows(3) if r[0]==rid and r[1]==cell(0,"L6").Value and r[9]=="予約済み" and r[3]>=date_serial(date.today())),None)
     if old is None:raise ValueError("変更する未来予約を選択してください。")
     cell(7,"X4").Value=rid
-    cell(7,"C25").String="日時変更中: 元の予約は確定まで維持"
-    clear_draft();refresh_next()
+    cell(7,"C25").String=f"変更前 {(EPOCH+timedelta(days=old[3])):%m/%d} {fmt_time(old[4])}～{fmt_time(old[5])} {old[7]} {int(old[8])}名"
+    clear_draft()
+    input_cell("B10").Value=old[3]
+    refresh_next()
+    if input_cell("B10").Value==old[3]:
+        if cell(0,"H6").String=="看取り":
+            input_cell("D10").Value=old[4]
+            input_cell("F10").Value=old[5]
+        else:
+            for i,slot in enumerate(cell(0,"A40:C239").getDataArray(),40):
+                if slot[0]!="" and slot[1:3]==old[4:6]:
+                    input_cell("SLOT").String=cell(7,"W"+str(i)).String
+                    break
+    input_cell("H10").String=old[7]
+    input_cell("J10").Value=old[8]
 
 @action
 def manual_backup(*args):backup_now()

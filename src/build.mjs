@@ -312,7 +312,7 @@ label('A6','既存予約');
 out('B6:D6','=IF('+e('L6')+'="","",IF('+e('B7')+'=0,"今後の予約なし",TEXT('+e('G17')+',"m/d")&" "&TEXT('+e('H17')+',"hh:mm")&"～"&TEXT('+e('I17')+',"hh:mm")&IF('+e('B7')+'>1," 他 "&('+e('B7')+'-1)&" 件","")))');
 link('E6:F6','対象者の予定');
 label('A7','受付判定');
-out('B7:F7','=IF(V5=0,"",IF(V7=1,IF(V8=1,"新規予約受付可能（看取り）","新規予約受付可能"),IF('+e('L7')+'="未来予約あり","予約上限です。日時変更は予約を選び「変更」を押してください",IF('+e('L7')+'="対象者状態で不可","新規予約不可："&'+e('H6')+','+e('L7')+'))))');
+out('B7:F7','=IF(V5=0,"",IF($X$4>0,"予約変更中（元の予約は確定まで維持）",IF(V7=1,IF(V8=1,"新規予約受付可能（看取り）","新規予約受付可能"),IF('+e('L7')+'="未来予約あり","予約上限です。日時変更は予約を選び「変更」を押してください",IF('+e('L7')+'="対象者状態で不可","新規予約不可："&'+e('H6')+','+e('L7')+')))))');
 guide.getRange('B7:F7').conditionalFormats.addCustom('=$V$7=1',{fill:'#D9F0DC',font:{bold:true,color:'#17602B'}});
 guide.getRange('B7:F7').conditionalFormats.addCustom('=AND($V$5=1,$V$7=0)',{fill:'#FCE9E7',font:{bold:true,color:'#A12820'}});
 guide.getRange('A7:F7').format.rowHeight=30;
@@ -324,21 +324,34 @@ label('A12','面会実績');
 out('B12:F12','=IF('+e('L6')+'="","",IF('+e('D7')+'="","最終面会なし","最終面会 "&TEXT('+e('D7')+',"yyyy-mm-dd"))&IF('+e('F7')+'>0,"　過去未確定 "&'+e('F7')+'&" 件",""))');
 label('A13','最短予約可能日');out('B13:C13',show('B5'));label('D13','最長日');out('E13:F13',show('U7'));
 guide.getRange('A13:F13').format.rowHeight=30;
-band('A14:F14','新規予約');
+band('A14:F14','予約');f(guide,'A14','=IF(X4>0,"変更後の内容","新規予約")');
 for(const [r,t,v] of [[15,'希望日',serial('2026-12-20')],[16,'希望時間枠','10:30～11:00'],[17,'開始時刻（看取り）',time('10:30')],[18,'終了時刻（看取り）',time('11:00')],[20,'続柄','長男'],[21,'人数',2]]){
  label('A'+r,t);field('B'+r+':F'+r,v);
  guide.getRange('A'+r+':F'+r).format.rowHeight=25;
 }
 guide.getRange('B15').setNumberFormat('yyyy-mm-dd');guide.getRange('B17:B18').setNumberFormat('[h]:mm');
 label('A19','日時判定');
-out('B19:F19','=IF(V7=0,"",IF(AND(V8=0,B16=""),IF(COUNTIF($W$40:$W$239,"?*")=0,"選択日に基本枠なし","時間枠を選択"),'+e('B11')+'))');
+out('B19:F19','=IF(V7=0,"",IF(AND(V8=0,B16=""),IF(COUNTIF($W$40:$W$239,"?*")=0,"選択日に基本枠なし","時間枠を選択（下の一覧で空きを確認）"),'+e('B11')+'))');
 guide.getRange('B19:F19').conditionalFormats.addCustom('=$V$9=1',{fill:'#D9F0DC',font:{bold:true,color:'#17602B'}});
 guide.getRange('B19:F19').conditionalFormats.addCustom('=AND($V$7=1,$V$9=0)',{fill:'#FFF4D8',font:{bold:true,color:'#754B0B'}});
 label('A22','予約判定');
-out('B22:F22','=IF(V9=0,"",IF(V10=1,"登録可能","続柄・人数を確認"))');
+out('B22:F22','=IF(V9=0,"",IF(V10=1,IF(X4>0,"変更可能","登録可能"),"続柄・人数を確認"))');
 guide.getRange('B22:F22').conditionalFormats.addCustom('=$V$10=1',{fill:'#D9F0DC',font:{bold:true,color:'#17602B'}});
 guide.getRange('A19:F23').format.rowHeight=27;
-link('B23:F23','予約登録');
+link('B23:F23','予約を確定');
+band('A27:F27','希望日の時間枠と受付状況');
+guide.getRange('A28:F28').values=[['時間枠','予約組数','定員（組）','残り（組）','判定','']];
+header(guide,'A28:F28');
+for(let i=0;i<200;i++){
+ const r=29+i,t=40+i;
+ f(guide,'A'+r,'=IF(V11=1,W'+t+',"")');
+ for(const [dst,src] of [['B','F'],['C','D'],['E','E']])
+   f(guide,dst+r,'=IF(A'+r+'="","",'+e(src+t)+')');
+ f(guide,'D'+r,'=IF(A'+r+'="","",MAX(0,C'+r+'-B'+r+'))');
+}
+guide.getRange('A29:F228').conditionalFormats.addCustom('=$E29="可能"',{fill:'#D9F0DC',font:{bold:true,color:'#17602B'}});
+guide.getRange('A29:F228').conditionalFormats.addCustom('=$E29="満枠"',{fill:'#FFF4D8',font:{color:'#754B0B'}});
+
 // Visibility flags are calculated in one place, not in event macros.
 f(guide,'V5','=IF('+e('L6')+'="",0,1)');
 f(guide,'V6','=IF(V5=1,IF('+e('B7')+'+'+e('F7')+'>0,1,0),0)');
@@ -359,7 +372,7 @@ for(let i=0;i<500;i++){
 f(guide,'V4','=MAX($V$40:$V$539)');
 for(let i=0;i<200;i++){
  const r=40+i,h='MATCH('+e('R'+r)+','+V('A')+',0)';
- f(guide,'N'+r,'=IFERROR(IF('+e('R'+r)+'="","",TEXT(INDEX('+V('D')+','+h+'),"yyyy-mm-dd")&" "&TEXT(INDEX('+V('E')+','+h+'),"hh:mm")&"～"&TEXT(INDEX('+V('F')+','+h+'),"hh:mm")&" （予約"&'+e('R'+r)+'&"）"),"")');
+ f(guide,'N'+r,'=IFERROR(IF('+e('R'+r)+'="","",TEXT(INDEX('+V('D')+','+h+'),"yyyy-mm-dd")&" "&TEXT(INDEX('+V('E')+','+h+'),"hh:mm")&"～"&TEXT(INDEX('+V('F')+','+h+'),"hh:mm")&" "&INDEX('+V('H')+','+h+')&" "&INDEX('+V('I')+','+h+')&"名 （予約"&'+e('R'+r)+'&"）"),"")');
  for(const [a,b] of [['R','P'],['S','Q']])f(guide,a+r,show(b+r));
  f(guide,'W'+r,'=IF('+e('A'+r)+'="","",TEXT('+e('B'+r)+',"[h]:mm")&"～"&TEXT('+e('C'+r)+',"[h]:mm"))');
 
