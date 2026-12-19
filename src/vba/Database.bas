@@ -310,7 +310,7 @@ Public Sub LoadAll()
     W(1).Range("L4:N4").ClearContents
     W(8).Range("B4:F4,B9:F9").ClearContents
     ClearDraft
-    W(8).Range("B15").ClearContents
+    W(8).Range("B15:F15").ClearContents
     W(1).Range("O4").ClearContents
     ClearNext
     For n = 2 To 5
@@ -707,7 +707,7 @@ Private Sub ResetNameInput()
     W(8).Range("B9:F9").ClearContents
     W(8).Range("B10").Value2 = "取消"
     ClearDraft
-    W(8).Range("B15").ClearContents
+    W(8).Range("B15:F15").ClearContents
     W(1).Range("O4").Value2 = W(8).Range("B4").Value2
     RefreshNameList
     RefreshNext
@@ -850,7 +850,7 @@ Private Sub SearchNext(ByVal apply As Boolean)
                 W(1).Range("Q5").Value2 = start
                 W(1).Range("R5").Value2 = finish
                 SetNext Format$(CDate(d), "yyyy-mm-dd")
-                If apply Then W(8).Range("B16").ClearContents
+                If apply Then W(8).Range("B16:F16").ClearContents
                 found = True
                 GoTo Restore
             End If

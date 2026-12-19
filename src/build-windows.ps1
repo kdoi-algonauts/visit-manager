@@ -56,7 +56,7 @@ try {
     $homeSheet.Range('B3').Value2 = 'NOT LOADED'
     $homeSheet.Range('L4:N4,L5:N5,O4,P5:R5').ClearContents()
     $guide.Range('B4:F4,B9:F9,B16:F18,B20:F21').ClearContents()
-    $guide.Range('B15').ClearContents()
+    $guide.Range('B15:F15').ClearContents()
     function Add-Button($sheet, $address, $caption, $action) {
         $range = $sheet.Range($address)
         $btn = $sheet.Buttons().Add($range.Left + 1, $range.Top + 1, $range.Width - 2, $range.Height - 2)
