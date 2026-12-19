@@ -4,7 +4,8 @@
     "name",
     "name_romaji",
     "affiliation",
-    "status"
+    "status",
+    "name_katakana"
   ],
   "visit_schedule": [
     "id",

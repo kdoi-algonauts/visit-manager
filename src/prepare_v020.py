@@ -1,4 +1,4 @@
-"""Create a new DB from a closed v0.17–0.20 installation. Never edit the original."""
+"""Create a new DB from a closed v0.17–0.21 installation. Never edit the original."""
 import argparse
 import csv
 from datetime import date
@@ -66,8 +66,12 @@ def prepare(src,dst,before=None):
             with path.open(encoding="utf-8-sig",newline="") as f:
                 old,*rows=csv.reader(f)
             legacy=name==VISITS and old==header[:-2]
-            if (old!=header and not legacy) or any(len(r)!=len(old) for r in rows):
+            add_kana=name=="resident_master" and old==header[:-1]
+            if (old!=header and not legacy and not add_kana) or any(len(r)!=len(old) for r in rows):
                 raise ValueError(f"{path.name} 列不一致")
+            if add_kana:
+                write(out/path.name,header,[r+[""] for r in rows])
+                continue
             if name!=VISITS:
                 (out/path.name).write_bytes(path.read_bytes())
                 continue
