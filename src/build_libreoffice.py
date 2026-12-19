@@ -51,6 +51,7 @@ def build(d):
     report("Configure + calculate + save",started)
 
 def configure(d):
+    if not d.Sheets.hasByName(SHEET_NAMES[8]):d.Sheets.insertNewByName(SHEET_NAMES[8],d.Sheets.Count)
     sh=[d.Sheets.getByName(name) for name in SHEET_NAMES]
     t=time.monotonic();count=runs=0
     for name,fs in json.loads((ROOT/"src/formulas.json").read_text()).items():
@@ -60,7 +61,7 @@ def configure(d):
             count+=len(data);runs+=1
     report(f"Set {count} formulas in {runs} batches",t)
     t=time.monotonic()
-    for i,span in [(1,"F8:F507"),(2,"J8:K207"),(4,"K8:Q3007"),(6,"A8:J3007")]:
+    for i,span in [(1,"F8:F507"),(2,"J8:K207"),(4,"K8:R3007"),(6,"A8:J3007")]:
         sh[i].getCellRangeByName(span).fillAuto(uno.Enum("com.sun.star.sheet.FillDirection","TO_BOTTOM"),1)
     for i,span in [(1,"A8:E507"),(2,"A8:I207"),(3,"A8:C20"),(4,"A8:J3007")]:
         sh[i].getCellRangeByName(span).clearContents(23)
@@ -85,6 +86,27 @@ def configure(d):
         ev.ListenerType="com.sun.star.awt.XActionListener";ev.EventMethod="actionPerformed"
         ev.ScriptType="Script";ev.ScriptCode=uri(fn)
         form.registerScriptEvent(n,ev)
+    today=sh[8]
+    today.getCellRangeByName("A2").String="本日の予定・過去未確定"
+    today.getCellRangeByName("A2").CharHeight=16
+    today.getCellRangeByName("A2").CharWeight=150
+    today.getCellRangeByName("A5").String="未・済をダブルクリック。反応しない場合は行を選んで上のボタン。来訪なしは別操作。"
+    today.getCellRangeByName("A7:K7").setDataArray((("予約ID","日付","開始","終了","氏名","所属","続柄","人数","状態","未","済"),))
+    today.getCellRangeByName("A7:K7").CellBackColor=0x254A59
+    today.getCellRangeByName("A7:K7").CharColor=0xFFFFFF
+    for j,w in enumerate((2200,3300,2200,2200,4000,2600,2600,1800,2800,1450,1450)):today.Columns.getByIndex(j).Width=w
+    for addr,fmt in (("B8:B3007","YYYY-MM-DD"),("C8:D3007","HH:MM")):
+        locale=uno.createUnoStruct("com.sun.star.lang.Locale")
+        key=d.NumberFormats.queryKey(fmt,locale,True)
+        if key<0:key=d.NumberFormats.addNew(fmt,locale)
+        today.getCellRangeByName(addr).NumberFormat=key
+    button(8,"A3:B3","受付へ","guide")
+    button(8,"C3:D3","未に戻す","today_pending")
+    button(8,"E3:F3","済","today_completed")
+    button(8,"G3:I3","来訪なし","today_no_show")
+    button(7,"A1:B1","本日の予定","today_view")
+    sh[7].getCellRangeByName("C1:F1").merge(True)
+    sh[7].getCellRangeByName("C1").Formula="""=IF('氏名検索'.$B$3<>"READY";"DB未読込・登録不可";IF(COUNTIFS('予約管理'.$D$8:$D$3007;"<"&TODAY();'予約管理'.$J$8:$J$3007;"予約済み")>0;"過去未確定あり（本日の予定）";""))"""
     for i in (1,2):
         button(i,"B4","新規追加","add_current");button(i,"C4","DB保存","save_current");button(i,"D4","戻る","home")
     sh[3].getCellRangeByName("B4").String=""
@@ -96,8 +118,8 @@ def configure(d):
     for a,l,f in [("A3","全員の月間予定","calendar_all"),("B3","入居者管理","people"),("C3","日時管理","schedule"),("D3","制約設定","policy"),("E3","予約一覧","reservations"),("F3","DB再読込","load_all"),("E6:F6","対象者の予定","calendar_view"),("E13:F13","最短日を入力","next_available"),("B23:F23","予約登録","register_visit"),("B11:F11","状態更新","update_visit")]:button(7,a,l,f)
     sh[1].Columns.getByIndex(5).IsVisible=False
     for col in range(6,23):sh[7].Columns.getByIndex(col).IsVisible=False
-    for col in range(10,17):sh[4].Columns.getByIndex(col).IsVisible=False
-    for col in range(7,14):sh[5].Columns.getByIndex(col).IsVisible=False
+    for col in range(10,18):sh[4].Columns.getByIndex(col).IsVisible=False
+    for col in range(7,21):sh[5].Columns.getByIndex(col).IsVisible=False
     for col in (8,9):sh[6].Columns.getByIndex(col).IsVisible=False
     for i,spans in [(7,"B4:F4 B9:F9 B10:F10 B15:F15 B16:F16 B17:F17 B18:F18 B20:F20 B21:F21"),(1,"B8:E507"),(2,"B8:I207"),(3,"B8:C20")]:
         for span in spans.split():
@@ -127,12 +149,35 @@ def configure(d):
     for s in sh:s.protect("")
     uno.invoke(d.Events,"replaceByName",("OnLoad",uno.Any("[]com.sun.star.beans.PropertyValue",(prop("EventType","Script"),prop("Script",uri("open_app"))))))
     try:
+        uno.invoke(d.Events,"replaceByName",("OnPrepareUnload",uno.Any("[]com.sun.star.beans.PropertyValue",(prop("EventType","Script"),prop("Script",uri("close_app"))))))
+    except Exception as exc:print("Warning: close backup event unavailable; save-time export remains enabled:",exc)
+    for r in (0,23,24,25):sh[7].Rows.getByIndex(r).Height=700
+    button(7,"A24","バックアップ出力","manual_backup")
+    sh[7].getCellRangeByName("B24:F24").merge(True)
+    sh[7].getCellRangeByName("B24").String="未出力"
+    button(7,"A25:B25","日時変更 / 中止","start_change")
+    sh[7].getCellRangeByName("C25:F25").merge(True)
+    sh[7].getCellRangeByName("X4").Value=0
+    sh[7].Columns.getByIndex(23).IsVisible=False
+    sh[7].getCellRangeByName("A26:F26").merge(True)
+    sh[7].getCellRangeByName("A26").Formula="""=IF(COUNTA('予約管理'.A8:A3007)>=2400;"予約DBが80%以上です。管理者へ連絡してください。";"")"""
+    try:
         sheet_events=sh[7].getEvents()
         if not sheet_events.hasByName("OnChange"): raise RuntimeError(str(sheet_events.getElementNames()))
         uno.invoke(sheet_events,"replaceByName",("OnChange",uno.Any("[]com.sun.star.beans.PropertyValue",(prop("EventType","Script"),prop("Script",uri("home_changed"))))))
         print("Automatic name-search event configured.")
     except Exception as exc:
         raise RuntimeError("受付画面の変更イベントを設定できません。動的表示に必須です。") from exc
+    try:
+        events=sh[5].getEvents()
+        if events.hasByName("OnFocus"):
+            uno.invoke(events,"replaceByName",("OnFocus",uno.Any("[]com.sun.star.beans.PropertyValue",(prop("EventType","Script"),prop("Script",uri("refresh_calendar_notes"))))))
+    except Exception as exc:print("Warning: calendar focus refresh unavailable:",exc)
+    try:
+        events=today.getEvents()
+        if not events.hasByName("OnDoubleClick"):raise RuntimeError("OnDoubleClick unavailable")
+        uno.invoke(events,"replaceByName",("OnDoubleClick",uno.Any("[]com.sun.star.beans.PropertyValue",(prop("EventType","Script"),prop("Script",uri("today_double_click"))))))
+    except Exception as exc:print("Warning: daily double-click unavailable; use buttons:",exc)
     d.CurrentController.setActiveSheet(sh[7]);sh[0].IsVisible=False
     try:d.CurrentController.ZoomValue=100
     except Exception:pass
@@ -153,6 +198,8 @@ def embed():
         z.write(ROOT/"src/lo_adapter.py","Scripts/python/lo_adapter.py",compress_type=zipfile.ZIP_DEFLATED)
     os.replace(tmp,OUT)
 def main():
+    global OUT
+    final_out=OUT
     started=time.monotonic()
     with tempfile.TemporaryDirectory() as t:
         name="visit"+str(os.getpid())
@@ -172,12 +219,17 @@ def main():
             d=desktop.loadComponentFromURL(uno.systemPathToFileUrl(str(template)),"_blank",0,(prop("Hidden",True),prop("MacroExecutionMode",0)))
             if d is None:raise RuntimeError("Could not open template")
             report("Load template",phase)
+            OUT=final_out.with_name(".面会管理-build.ods")
             build(d)
             phase=time.monotonic()
             d.close(True);d=None;embed()
+            os.replace(OUT,final_out);OUT=final_out
             report("Close and embed macro",phase)
             print("Built",OUT,flush=True)
         finally:
+            if OUT!=final_out:
+                try:OUT.unlink(missing_ok=True)
+                finally:OUT=final_out
             if d is not None:
                 try:d.close(True)
                 except Exception:

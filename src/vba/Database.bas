@@ -7,13 +7,17 @@ Private Declare Function MoveFileExW Lib "kernel32" (ByVal src As Long, ByVal ds
 Private snapshots(2 To 5) As String
 Private loaded As Boolean
 Private autoBusy As Boolean
+Private calendarNotesBusy As Boolean
+Private todayTouched As Object
+Private diskSnapshots(2 To 5) As String
+Private lockDepth As Long
 
 Private Function W(ByVal n As Long) As Worksheet
-    Set W = ThisWorkbook.Worksheets(Choose(n, "氏名検索", "入居者管理", "日時管理", "制約設定", "予約管理", "月間カレンダー", "月間予約一覧", "受付"))
+    Set W = ThisWorkbook.Worksheets(Choose(n, "氏名検索", "入居者管理", "日時管理", "制約設定", "予約管理", "月間カレンダー", "月間予約一覧", "受付", "本日の予定"))
 End Function
 Private Function CurrentSheetNumber() As Long
     Dim n As Long
-    For n = 1 To 8
+    For n = 1 To 9
         If ActiveSheet.Name = W(n).Name Then CurrentSheetNumber = n: Exit Function
     Next
 End Function
@@ -276,7 +280,9 @@ Public Sub LoadAll()
     On Error GoTo Failed
     Dim n As Long, why As String
     loaded = False
-    For n = 1 To 8
+    Set todayTouched = CreateObject("Scripting.Dictionary")
+    AcquireDbLock
+    For n = 1 To 9
         W(n).Unprotect
         W(n).Protect UserInterfaceOnly:=True
     Next
@@ -290,16 +296,23 @@ Public Sub LoadAll()
     For n = 2 To 5
         ReadDb n
         snapshots(n) = Canonical(n)
+        diskSnapshots(n) = ReadText(DbPath(n))
     Next
     ConfigurePolicyLists
     W(1).Range("B3").Value2 = "READY"
     loaded = True
+    ReleaseDbLock
+    ClearChange
     Application.CalculateFull
     RefreshNameList
     RefreshNext
+    BackupNow
+    RefreshCalendarNotes
     Exit Sub
 Failed:
     why = Err.Description
+    ReleaseDbLock
+    loaded = False
     W(1).Range("B3").Value2 = "ERROR"
     RefreshUI
     MsgBox "CSV load failed: " & why, vbCritical
@@ -308,6 +321,25 @@ Public Sub ReloadAll()
     If MsgBox("Discard unsaved data edits and reload?", vbYesNo) = vbYes Then LoadAll
 End Sub
 Private Sub SaveDb(ByVal n As Long)
+    Dim reason As String, j As Long
+    GuardWrite
+    AcquireDbLock
+    On Error GoTo Failed
+    For j = 2 To 5
+        If ReadText(DbPath(j)) <> diskSnapshots(j) Then Err.Raise 5, , "DBが他で変更されました。再読込してください。"
+    Next
+    SaveDbLocked n
+    diskSnapshots(n) = snapshots(n)
+    BackupNow
+    RefreshCalendarNotes
+    ReleaseDbLock
+    Exit Sub
+Failed:
+    reason = Err.Description
+    ReleaseDbLock
+    Err.Raise 5, , reason
+End Sub
+Private Sub SaveDbLocked(ByVal n As Long)
     GuardWrite
     Dim s As String, p As String, tmp As String, old As String, folder As String
     s = Canonical(n): p = DbPath(n): tmp = p & ".tmp"
@@ -332,6 +364,15 @@ Public Sub SaveCurrent()
     Dim n As Long
     n = CurrentSheetNumber()
     If n < 2 Or n > 4 Then Exit Sub
+    If n = 2 Then
+        Dim i As Long
+        For i = 8 To LastRow(5)
+            If W(5).Cells(i, 1).Value2 <> "" Then
+                If Application.CountIf(W(2).Range("A8:A507"), W(5).Cells(i, 2).Value2) <> 1 Then Err.Raise 5, , "予約履歴のある入居者IDを削除できません。"
+            End If
+        Next
+    End If
+    If Not WarnSettings(n) Then Exit Sub
     SaveDb n
     If n = 2 Then
         autoBusy = True
@@ -380,12 +421,20 @@ Public Sub RegisterVisit()
     GuardWrite: CheckSaved
     Application.CalculateFull
     GuardSelection
-    Dim result As String, r As Long, n As Long, why As String
+    Dim result As String, r As Long, n As Long, why As String, changeId As Long, oldRow As Long, hit As Variant
     result = W(1).Range("B11").Value2
     If result <> "可能" And result <> "可能（看取り）" Then Err.Raise 5, , "Not available: " & result
     n = PositiveInt(W(1).Range("J10").Value2)
     If Application.CountIf(W(1).Range("T40:T51"), W(1).Range("H10").Value2) <> 1 Then Err.Raise 5, , "続柄をリストから選択してください。"
     If MsgBox("Register visit for " & W(1).Range("D6").Value2 & "?", vbYesNo + vbQuestion) <> vbYes Then Exit Sub
+    changeId = Val(W(8).Range("X4").Value2)
+    If changeId > 0 Then
+        hit = Application.Match(changeId, W(5).Range("A8:A" & LastRow(5)), 0)
+        If IsError(hit) Then Err.Raise 5, , "変更元予約不明"
+        oldRow = CLng(hit) + 7
+        If W(5).Cells(oldRow, 2).Value2 <> W(1).Range("L6").Value2 Or W(5).Cells(oldRow, 10).Value2 <> "予約済み" Then Err.Raise 5, , "変更元予約が無効"
+        W(5).Cells(oldRow, 10).Value2 = "取消"
+    End If
     r = NewRow(5)
     W(5).Cells(r, 1).Value2 = NextId(5)
     W(5).Cells(r, 2).Value2 = W(1).Range("L6").Value2
@@ -398,7 +447,9 @@ Public Sub RegisterVisit()
     W(5).Cells(r, 9).Value2 = n
     W(5).Cells(r, 10).Value2 = "予約済み"
     SaveDb 5
+    oldRow = 0
     r = 0
+    ClearChange
     autoBusy = True
     ClearDraft
     RefreshNext
@@ -409,29 +460,48 @@ Failed:
     why = Err.Description
     autoBusy = False
     If r > 0 Then W(5).Range(W(5).Cells(r, 1), W(5).Cells(r, 10)).ClearContents
+    If oldRow > 0 Then W(5).Cells(oldRow, 10).Value2 = "予約済み"
     MsgBox why, vbExclamation
 End Sub
+Private Function ChangeVisitStatus(ByVal rid As Long, ByVal target As String, ByVal expectedResident As Long, ByVal correction As Boolean) As Boolean
+    Dim hit As Variant, r As Long, prev As String, why As String, changed As Boolean
+    On Error GoTo Failed
+    hit = Application.Match(rid, W(5).Range("A8:A" & LastRow(5)), 0)
+    If IsError(hit) Then Err.Raise 5, , "予約ID不明"
+    r = CLng(hit) + 7
+    If expectedResident > 0 And W(5).Cells(r, 2).Value2 <> expectedResident Then Err.Raise 5, , "対象者を確認してください。"
+    prev = W(5).Cells(r, 10).Value2
+    If prev = target Then Exit Function
+    If prev = "予約済み" Then
+        If target <> "実施済み" And target <> "来訪なし" And (target <> "取消" Or correction) Then Err.Raise 5, , "変更できない予約状態です。"
+    ElseIf Not (correction And (prev = "実施済み" Or prev = "来訪なし") And target = "予約済み") Then
+        Err.Raise 5, , "変更できない予約状態です。"
+    End If
+    If target <> "取消" And W(5).Cells(r, 4).Value2 > CDbl(Date) Then Err.Raise 5, , "未来の面会は実績確定できません。"
+    If target = "来訪なし" And W(5).Cells(r, 4).Value2 + W(5).Cells(r, 6).Value2 > CDbl(Now) Then Err.Raise 5, , "予定終了時刻までは来訪なしにできません。"
+    If Not (correction And prev = "予約済み" And target = "実施済み") Then
+        If MsgBox(W(5).Cells(r, 3).Value2 & " " & Format$(W(5).Cells(r, 4).Value2, "yyyy-mm-dd") & " " & Format$(W(5).Cells(r, 5).Value2, "hh:mm") & " を " & target & " に変更しますか？", vbYesNo + vbDefaultButton2) <> vbYes Then Exit Function
+    End If
+    W(5).Cells(r, 10).Value2 = target
+    changed = True
+    SaveDb 5
+    changed = False
+    ChangeVisitStatus = True
+    Exit Function
+Failed:
+    why = Err.Description
+    If changed Then W(5).Cells(r, 10).Value2 = prev
+    Err.Raise 5, , why
+End Function
+
 Public Sub UpdateVisitStatus()
     On Error GoTo Failed
     GuardWrite: CheckSaved
     Application.CalculateFull
     GuardSelection
-    Dim id As Long, hit As Variant, r As Long, st As String, prev As String, why As String
-    id = PositiveInt(W(1).Range("B13").Value2)
-    hit = Application.Match(id, W(5).Range("A8:A3007"), 0)
-    If IsError(hit) Then Err.Raise 5, , "Reservation not found."
-    r = CLng(hit) + 7
-    If W(5).Cells(r, 2).Value2 <> W(1).Range("L6").Value2 Then Err.Raise 5, , "Select matching resident."
-    prev = W(5).Cells(r, 10).Value2
-    If prev <> "予約済み" Then Err.Raise 5, , "Only booked reservations can change."
-    st = W(1).Range("D13").Value2
-    If st <> "取消" And st <> "実施済み" And st <> "来訪なし" Then Err.Raise 5, , "Invalid target status."
-    If st <> "取消" And CDbl(W(5).Cells(r, 4).Value2) > CDbl(Date) Then Err.Raise 5, , "Future visit cannot be completed."
-    If MsgBox(W(1).Range("D6").Value2 & " の予約 " & W(8).Range("B9").Value2 & " を " & st & " に変更しますか？", vbYesNo + vbDefaultButton2) <> vbYes Then Exit Sub
-    W(5).Cells(r, 10).Value2 = st
-    SaveDb 5
-    prev = ""
+    If Not ChangeVisitStatus(PositiveInt(W(1).Range("B13").Value2), CStr(W(1).Range("D13").Value2), PositiveInt(W(1).Range("L6").Value2), False) Then Exit Sub
     autoBusy = True
+    ClearChange
     W(8).Range("B9:F9").ClearContents
     W(8).Range("B10").Value2 = "取消"
     ClearDraft
@@ -440,16 +510,15 @@ Public Sub UpdateVisitStatus()
     MsgBox "予約状態更新完了", vbInformation
     Exit Sub
 Failed:
-    why = Err.Description
     autoBusy = False
-    If r > 0 And prev <> "" Then W(5).Cells(r, 10).Value2 = prev
-    MsgBox why, vbExclamation
+    MsgBox Err.Description, vbExclamation
 End Sub
 Public Sub ShowGuide(): W(8).Activate: End Sub
 Public Sub ShowAllCalendar()
     On Error GoTo Failed
     If loaded Then
         autoBusy = True
+        ClearChange
         W(1).Range("L4:O4").ClearContents
         W(8).Range("B4:F4,B9:F9,B16:F18,B20:F21").ClearContents
         ClearNext
@@ -471,7 +540,62 @@ Public Sub ShowPolicy(): W(4).Activate: End Sub
 Public Sub ShowVisits(): W(5).Activate: End Sub
 
 
-Public Sub ShowCalendar(): W(6).Activate: End Sub
+Public Sub ShowCalendar()
+    W(6).Activate
+    RefreshCalendarNotes
+End Sub
+
+Public Sub RefreshCalendarNotes()
+    Dim sh As Worksheet, data As Variant, keys As Object, v As Variant, i As Long, w As Long, col As Long, j As Long, row As Long
+    Dim key As String, message As String, booking As Range, note As Comment
+    If calendarNotesBusy Then Exit Sub
+    calendarNotesBusy = True
+    On Error GoTo Finally
+    Set sh = W(6)
+    Set keys = CreateObject("Scripting.Dictionary")
+    If loaded Then
+        Application.Calculate
+        data = W(5).Range("A8:N" & LastRow(5)).Value2
+        For i = 1 To UBound(data, 1)
+            If IsNumeric(data(i, 14)) Then
+                If CDbl(data(i, 14)) > 0 Then keys(CStr(data(i, 14))) = i
+            End If
+        Next
+    End If
+    For w = 0 To 5
+        row = 7 + 8 * w
+        For col = 1 To 7
+            v = sh.Cells(row, col).Value2
+            For j = 1 To 5
+                Set booking = sh.Cells(row + 1 + j, col)
+                message = ""
+                If IsNumeric(v) And booking.Value2 <> "" Then
+                    key = CStr(CDbl(v) * 10000 + j)
+                    If keys.Exists(key) Then
+                        i = keys(key)
+                        message = "続柄：" & data(i, 8) & vbLf & "人数：" & data(i, 9) & " 人"
+                    End If
+                End If
+                Set note = booking.Comment
+                If Not note Is Nothing Then
+                    If note.Text <> message Then
+                        note.Delete
+                        Set note = Nothing
+                    End If
+                End If
+                If Len(message) > 0 And note Is Nothing Then
+                    Set note = booking.AddComment(message)
+                    note.Visible = False
+                    note.Shape.Width = 145
+                    note.Shape.Height = 56
+                End If
+            Next
+        Next
+    Next
+Finally:
+    If Err.Number <> 0 Then Debug.Print "Calendar note refresh: " & Err.Description
+    calendarNotesBusy = False
+End Sub
 Public Sub ShowMonthlyList()
     W(7).Activate
     On Error Resume Next
@@ -512,6 +636,7 @@ Private Sub ClearDraft()
 End Sub
 
 Private Sub ResetNameInput()
+    ClearChange
     W(8).Range("B9:F9").ClearContents
     W(8).Range("B10").Value2 = "取消"
     ClearDraft
@@ -564,6 +689,7 @@ Public Sub NextAvailable()
     On Error GoTo Finally
     autoBusy = True
     SearchNext True
+    EnforceMinimumDate False
     RefreshUI
 Finally:
     autoBusy = False
@@ -576,7 +702,9 @@ Public Sub HomeChanged()
     If W(8).Range("B4").Value2 <> W(1).Range("O4").Value2 Then
         ResetNameInput
     Else
-        If W(8).Range("B15").Value2 <> W(8).Range("V12").Value2 Then ClearDraft
+        If Not EnforceMinimumDate(True) Then
+            If W(8).Range("B15").Value2 <> W(8).Range("V12").Value2 Then ClearDraft
+        End If
         RefreshUI
     End If
 Finally:
@@ -590,9 +718,32 @@ Private Sub RefreshNext()
     ClearNext
     Application.CalculateFull
     If W(1).Range("L6").Value2 <> "" Then SearchNext False
+    EnforceMinimumDate False
     RefreshUI
     autoBusy = wasBusy
 End Sub
+
+Private Function EnforceMinimumDate(ByVal showError As Boolean) As Boolean
+    Dim v As Variant, minimum As Double, valid As Boolean
+    Application.Calculate
+    If W(8).Range("V7").Value2 <> 1 Then Exit Function
+    v = W(8).Range("B15").Value2
+    If IsEmpty(v) Then Exit Function
+    If Not IsError(v) Then
+        If Len(CStr(v)) = 0 Then Exit Function
+    End If
+    minimum = W(1).Range("O40").Value2
+    If Not IsError(v) Then
+        If IsNumeric(v) And VarType(v) <> vbString And VarType(v) <> vbBoolean Then
+            valid = (CDbl(v) >= minimum And CDbl(v) = Fix(CDbl(v)))
+        End If
+    End If
+    If valid Then Exit Function
+    W(8).Range("B15:F15").ClearContents
+    ClearDraft
+    EnforceMinimumDate = True
+    If showError Then MsgBox "希望日は " & Format$(CDate(minimum), "yyyy-mm-dd") & " 以降の日付を入力してください。", vbExclamation
+End Function
 
 Private Sub SearchNext(ByVal apply As Boolean)
     On Error GoTo Failed
@@ -651,4 +802,340 @@ Restore:
 Failed:
     MsgBox Err.Description, vbExclamation
     Resume Restore
+End Sub
+
+' Value-only emergency workbook. Use persisted CSVs, not potentially edited sheets.
+Private Function CsvRows(ByVal n As Long) As Collection
+    Dim lines As Variant, i As Long, a As Variant, result As New Collection
+    lines = Split(Replace(ReadText(DbPath(n)), vbCrLf, vbLf), vbLf)
+    If lines(0) <> Header(n) Then Err.Raise 5, , "CSV header mismatch."
+    For i = 1 To UBound(lines)
+        If Len(lines(i)) > 0 Then
+            a = ParseLine(CStr(lines(i)), NCols(n))
+            result.Add a
+        End If
+    Next
+    Set CsvRows = result
+End Function
+
+Private Sub SnapshotHeader(ByVal sh As Worksheet, ByVal row As Long, ByVal labels As Variant)
+    Dim i As Long
+    For i = 0 To UBound(labels)
+        sh.Cells(row, i + 1).Value2 = labels(i)
+    Next
+    With sh.Range(sh.Cells(row, 1), sh.Cells(row, UBound(labels) + 1))
+        .Interior.Color = RGB(37, 74, 89)
+        .Font.Color = vbWhite
+        .Font.Bold = True
+    End With
+End Sub
+
+Public Sub BackupNow()
+    Dim b As Workbook, c As Worksheet, v As Worksheet, p As Worksheet, ins As Worksheet
+    Dim people As Collection, visits As Collection, names As Object, last As Object, counts As Object
+    Dim root As String, daily As String, tmp As String, stamp As String, a As Variant, i As Long, j As Long
+    Dim dt As Date, finish As Date, monday As Date, week As Long, col As Long, rr As Long, vr As Long, pr As Long
+    Dim key As String, label As String, oldAlerts As Boolean, reason As String
+    If Not loaded Or ThisWorkbook.ReadOnly Then Exit Sub
+    oldAlerts = Application.DisplayAlerts
+    On Error GoTo Failed
+    AcquireDbLock
+    Set people = CsvRows(2): Set visits = CsvRows(5)
+    Set names = CreateObject("Scripting.Dictionary"): Set last = CreateObject("Scripting.Dictionary")
+    Set counts = CreateObject("Scripting.Dictionary")
+    For Each a In people
+        names.Add a(1), a(2)
+    Next
+    For Each a In visits
+        If Not names.Exists(a(2)) Then Err.Raise 5, , "Unknown resident in reservation."
+        If a(10) = "completed" And CDate(Decode(5, 4, CStr(a(4)))) <= Date Then
+            If Not last.Exists(a(2)) Then last.Add a(2), a(4)
+            If a(4) > last(a(2)) Then last(a(2)) = a(4)
+        End If
+        If (a(10) = "booked" Or a(10) = "completed") And CDate(Decode(5, 4, CStr(a(4)))) >= Date And CDate(Decode(5, 4, CStr(a(4)))) < DateAdd("m", 1, Date) Then
+            key = a(4)
+            If Not counts.Exists(key) Then counts.Add key, 0
+            counts(key) = counts(key) + 1
+        End If
+    Next
+    root = ThisWorkbook.Path & "\backup"
+    If Dir(root, vbDirectory) = "" Then MkDir root
+    If Dir(root & "\daily", vbDirectory) = "" Then MkDir root & "\daily"
+    stamp = Format$(Now, "yyyymmdd_hhnnss") & "_" & Format$(Timer * 1000, "0")
+    daily = root & "\daily\" & stamp
+    MkDir daily
+    For i = 2 To 5
+        FileCopy DbPath(i), daily & "\" & DbName(i)
+    Next
+    Set b = Workbooks.Add(xlWBATWorksheet)
+    Set c = b.Worksheets(1): c.Name = "月間カレンダー"
+    Set v = b.Worksheets.Add(After:=c): v.Name = "全予約一覧"
+    Set p = b.Worksheets.Add(After:=v): p.Name = "入居者一覧"
+    Set ins = b.Worksheets.Add(After:=p): ins.Name = "緊急時の操作手順"
+    For Each a In Array(c, v, p, ins)
+        a.Cells(2, 1).Value2 = "出力日時: " & Format$(Now, "yyyy-mm-dd hh:nn:ss")
+    Next
+    finish = DateAdd("m", 1, Date): monday = Date - Weekday(Date, vbMonday) + 1
+    c.Cells(1, 1) = "面会予約カレンダー"
+    c.Cells(3, 1) = Format$(Date, "yyyy-mm-dd") & " ～ " & Format$(finish - 1, "yyyy-mm-dd")
+    SnapshotHeader c, 4, Array("月", "火", "水", "木", "金", "土", "日")
+    rr = 5
+    For week = 0 To 5
+        If monday + week * 7 >= finish Then Exit For
+        j = 1
+        For col = 1 To 7
+            dt = monday + week * 7 + col - 1: key = Format$(dt, "yyyy-mm-dd")
+            If dt >= Date And dt < finish Then
+                c.Cells(rr, col).Value2 = CDbl(dt)
+                c.Cells(rr, col).NumberFormat = "yyyy-mm-dd"
+                If counts.Exists(key) Then j = Application.Max(j, counts(key))
+                i = rr + 1
+                For Each a In visits
+                    If a(4) = key And (a(10) = "booked" Or a(10) = "completed") Then
+                        label = a(5) & "–" & a(6) & " " & names(a(2)) & " / " & a(7)
+                        If a(10) = "completed" Then label = label & "（済）"
+                        If a(10) = "booked" And dt + CDbl(Decode(5, 6, CStr(a(6)))) <= CDbl(Now) Then label = label & "（未確定）"
+                        c.Cells(i, col).Value2 = label: i = i + 1
+                    End If
+                Next
+                If i > rr + 2 Then c.Range(c.Cells(rr + 1, col), c.Cells(i - 1, col)).Sort Key1:=c.Cells(rr + 1, col), Order1:=xlAscending, Header:=xlNo
+            End If
+        Next
+        c.Range(c.Cells(rr, 1), c.Cells(rr, 7)).Interior.Color = RGB(231, 239, 242)
+        rr = rr + j + 2
+    Next
+    c.Columns("A:G").ColumnWidth = 28
+    c.Range("A5:G" & rr).WrapText = True
+    c.Range("A5:G" & rr).Rows.RowHeight = 31
+    v.Cells(1, 1) = "全未来予約・期間内実施済み・過去未確定"
+    SnapshotHeader v, 3, Array("予約ID", "日付", "開始", "終了", "氏名", "所属", "続柄", "人数", "状態")
+    vr = 4
+    For Each a In visits
+        If a(10) = "booked" Or (a(10) = "completed" And CDate(Decode(5, 4, CStr(a(4)))) >= Date And CDate(Decode(5, 4, CStr(a(4)))) < finish) Then
+            v.Cells(vr, 1) = CLng(a(1)): v.Cells(vr, 2) = CDbl(CDate(Decode(5, 4, CStr(a(4)))))
+            v.Cells(vr, 3) = Decode(5, 5, CStr(a(5))): v.Cells(vr, 4) = Decode(5, 6, CStr(a(6)))
+            v.Cells(vr, 5) = names(a(2)): v.Cells(vr, 6) = a(7): v.Cells(vr, 7) = a(8)
+            v.Cells(vr, 8) = CLng(a(9)): v.Cells(vr, 9) = StatusText(CStr(a(10)), True)
+            If a(10) = "booked" And CDbl(CDate(Decode(5, 4, CStr(a(4))))) + CDbl(Decode(5, 6, CStr(a(6)))) <= CDbl(Now) Then v.Cells(vr, 9) = "実績未確定"
+            vr = vr + 1
+        End If
+    Next
+    If vr > 4 Then v.Range("A3:I" & (vr - 1)).Sort Key1:=v.Range("B4"), Order1:=xlAscending, Key2:=v.Range("C4"), Order2:=xlAscending, Header:=xlYes
+    v.Columns("B").NumberFormat = "yyyy-mm-dd": v.Columns("C:D").NumberFormat = "[h]:mm"
+    v.Columns("A:I").AutoFit: v.Columns("E").ColumnWidth = 25
+    p.Cells(1, 1) = "入居者一覧"
+    SnapshotHeader p, 3, Array("ID", "氏名", "所属", "状態", "最終面会日")
+    pr = 4
+    For Each a In people
+        p.Cells(pr, 1) = CLng(a(1)): p.Cells(pr, 2) = a(2): p.Cells(pr, 3) = a(4)
+        p.Cells(pr, 4) = StatusText(CStr(a(5)), True)
+        If last.Exists(a(1)) Then p.Cells(pr, 5) = CDbl(CDate(last(a(1))))
+        pr = pr + 1
+    Next
+    p.Columns("E").NumberFormat = "yyyy-mm-dd": p.Columns("A:E").AutoFit
+    p.Columns("B").ColumnWidth = 25
+    ins.Cells(1, 1) = "緊急時の操作手順"
+    ins.Cells(3, 1) = "閲覧用です。正本は db 内のCSVです。出力日時を確認してください。"
+    ins.Cells(4, 1) = "新規・変更は仮受付。受付日時・氏名・希望日時を別紙に記録。"
+    ins.Cells(5, 1) = "実績・取消も記録し、復旧後に正式DBへ照合・反映。"
+    ins.Cells(6, 1) = "このファイルの編集内容はDBに反映されません。"
+    ins.Columns("A").ColumnWidth = 105
+    c.Activate
+    tmp = root & "\.calendar-" & stamp & ".xlsx"
+    Application.DisplayAlerts = False
+    b.SaveAs tmp, xlOpenXMLWorkbook
+    b.Close False: Set b = Nothing
+    If FileLen(tmp) = 0 Then Err.Raise 5, , "Empty XLSX."
+    Set b = Workbooks.Open(Filename:=tmp, UpdateLinks:=0, ReadOnly:=True)
+    If b.Worksheets.Count <> 4 Then Err.Raise 5, , "Backup workbook verification failed."
+    b.Close False: Set b = Nothing
+    FileCopy tmp, daily & "\面会予定.xlsx"
+    If MoveFileExW(StrPtr(tmp), StrPtr(root & "\面会予定_最新.xlsx"), 9) = 0 Then Err.Raise 5, , "Backup replace failed."
+    PruneDaily root & "\daily"
+    Application.DisplayAlerts = oldAlerts
+    W(8).Range("B24").Value2 = "バックアップ更新: " & Format$(Now, "mm/dd hh:nn")
+    ReleaseDbLock
+    Exit Sub
+Failed:
+    reason = Err.Description
+    On Error Resume Next
+    ReleaseDbLock
+    If Not b Is Nothing Then b.Close False
+    If Len(tmp) > 0 Then Kill tmp
+    Application.DisplayAlerts = oldAlerts
+    W(8).Range("B24").Value2 = "バックアップ更新失敗（CSVとは別）"
+    MsgBox "バックアップ更新失敗。直前のCSV保存結果とは別です: " & reason, vbExclamation
+End Sub
+
+Public Sub ShowToday()
+    Dim sh As Worksheet, r As Long, dest As Long, x As Variant, a As Variant, hit As Variant
+    Dim pending As String, done As String, j As Long, state As String, overdue As Long, current As Long, showPast As Boolean
+    On Error GoTo Failed
+    If Not loaded Then Err.Raise 5, , "DBを読み込んでください。"
+    Set sh = W(9)
+    If todayTouched Is Nothing Then Set todayTouched = CreateObject("Scripting.Dictionary")
+    sh.Range("A8:K3007").ClearContents
+    sh.Range("A8:K3007").Font.Color = RGB(32, 32, 32)
+    Application.Calculate
+    x = W(5).Range("A8:R" & LastRow(5)).Value2
+    dest = 8
+    For r = 1 To UBound(x, 1)
+        If x(r, 1) <> "" Then
+            showPast = x(r, 4) < CDbl(Date) And (x(r, 10) = "予約済み" Or (todayTouched.Exists(CStr(x(r, 1))) And (x(r, 10) = "実施済み" Or x(r, 10) = "来訪なし")))
+            If (x(r, 4) = CDbl(Date) And (x(r, 10) = "予約済み" Or x(r, 10) = "実施済み" Or x(r, 10) = "来訪なし")) Or showPast Then
+                hit = Application.Match(x(r, 2), W(2).Range("A8:A507"), 0)
+                If IsError(hit) Then Err.Raise 5, , "Unknown resident."
+                state = x(r, 18)
+                pending = "○ 未": done = "○ 済"
+                If x(r, 10) = "予約済み" Then pending = "● 未"
+                If x(r, 10) = "実施済み" Then done = "● 済"
+                If x(r, 10) = "来訪なし" Then done = "—"
+                a = Array(x(r, 1), x(r, 4), x(r, 5), x(r, 6), W(2).Cells(hit + 7, 2).Value2, x(r, 7), x(r, 8), x(r, 9), state, pending, done)
+                For j = 0 To 10: sh.Cells(dest, j + 1).Value2 = a(j): Next
+                If state = "実績未確定" Then overdue = overdue + 1
+                If x(r, 4) = CDbl(Date) Then current = current + 1
+                dest = dest + 1
+            End If
+        End If
+    Next
+    If dest > 8 Then sh.Range("A7:K" & (dest - 1)).Sort Key1:=sh.Range("B8"), Order1:=xlAscending, Key2:=sh.Range("C8"), Order2:=xlAscending, Header:=xlYes
+    For r = 8 To dest - 1
+        state = sh.Cells(r, 9).Value2
+        If state = "実績未確定" Then sh.Range(sh.Cells(r, 2), sh.Cells(r, 9)).Font.Color = RGB(176, 90, 19)
+        If state = "実施済み" Or state = "来訪なし" Then sh.Range(sh.Cells(r, 2), sh.Cells(r, 9)).Font.Color = RGB(128, 128, 128)
+    Next
+    sh.Range("A4").Value2 = "本日 " & current & " 件 / 実績未確定 " & overdue & " 件"
+    sh.Activate
+    Exit Sub
+Failed:
+    MsgBox Err.Description, vbExclamation
+End Sub
+Private Sub DirectStatus(ByVal target As String, Optional ByVal row As Long = 0)
+    Dim rid As Long
+    On Error GoTo Failed
+    GuardWrite: CheckSaved
+    If ActiveSheet.Name <> W(9).Name Then Err.Raise 5, , "本日の予定を開いてください。"
+    If row = 0 Then
+        If Selection.Rows.Count <> 1 Then Err.Raise 5, , "予約行を1行選択してください。"
+        row = ActiveCell.Row
+    End If
+    If row < 8 Or row > 3007 Then Err.Raise 5, , "予約行を選択してください。"
+    rid = PositiveInt(W(9).Cells(row, 1).Value2)
+    If ChangeVisitStatus(rid, target, 0, True) Then
+        If todayTouched Is Nothing Then Set todayTouched = CreateObject("Scripting.Dictionary")
+        todayTouched(CStr(rid)) = True
+        RefreshNext
+        ShowToday
+    End If
+    Exit Sub
+Failed:
+    MsgBox Err.Description, vbExclamation
+End Sub
+Public Sub TodayChoose(ByVal row As Long, ByVal col As Long)
+    If col = 10 Then DirectStatus "予約済み", row
+    If col = 11 Then DirectStatus "実施済み", row
+End Sub
+Public Sub TodayCompleted()
+    DirectStatus "実施済み"
+End Sub
+Public Sub TodayPending()
+    DirectStatus "予約済み"
+End Sub
+Public Sub TodayNoShow()
+    DirectStatus "来訪なし"
+End Sub
+
+
+Private Sub AcquireDbLock()
+    If lockDepth = 0 Then
+        On Error GoTo Busy
+        MkDir ThisWorkbook.Path & "\db\.visit-write-lock"
+    End If
+    lockDepth = lockDepth + 1
+    Exit Sub
+Busy:
+    Err.Raise 5, , "DBが使用中です。管理者がロックを確認してください。"
+End Sub
+Private Sub ReleaseDbLock()
+    If lockDepth <= 0 Then Exit Sub
+    lockDepth = lockDepth - 1
+    If lockDepth = 0 Then
+        On Error Resume Next
+        RmDir ThisWorkbook.Path & "\db\.visit-write-lock"
+        If Err.Number <> 0 Then MsgBox "DBロック解除失敗。管理者へ連絡してください。", vbExclamation
+    End If
+End Sub
+Private Sub ClearChange()
+    W(8).Range("X4").Value2 = 0
+    W(8).Range("C25").Value2 = ""
+End Sub
+Public Sub StartChange()
+    Dim rid As Long, hit As Variant, r As Long
+    On Error GoTo Failed
+    GuardWrite: CheckSaved: GuardSelection
+    If Val(W(8).Range("X4").Value2) > 0 Then
+        ClearChange: ClearDraft: RefreshNext: Exit Sub
+    End If
+    rid = PositiveInt(W(1).Range("B13").Value2)
+    hit = Application.Match(rid, W(5).Range("A8:A" & LastRow(5)), 0)
+    If IsError(hit) Then Err.Raise 5, , "予約を選択してください。"
+    r = CLng(hit) + 7
+    If W(5).Cells(r, 2).Value2 <> W(1).Range("L6").Value2 Or W(5).Cells(r, 10).Value2 <> "予約済み" Or W(5).Cells(r, 4).Value2 < CDbl(Date) Then Err.Raise 5, , "未来予約を選択してください。"
+    W(8).Range("X4").Value2 = rid
+    W(8).Range("C25").Value2 = "日時変更中: 元の予約は確定まで維持"
+    ClearDraft: RefreshNext
+    Exit Sub
+Failed:
+    MsgBox Err.Description, vbExclamation
+End Sub
+Private Function WarnSettings(ByVal n As Long) As Boolean
+    Dim r As Long, hit As Variant, status As String, reason As String, cnt As Long
+    For r = 8 To LastRow(5)
+        If W(5).Cells(r, 10).Value2 = "予約済み" And W(5).Cells(r, 4).Value2 >= CDbl(Date) Then
+            If n = 2 Then
+                hit = Application.Match(W(5).Cells(r, 2).Value2, W(2).Range("A8:A507"), 0)
+                If IsError(hit) Then
+                    cnt = cnt + 1
+                Else
+                    status = W(2).Cells(hit + 7, 5).Value2
+                    If (status <> "通常" And status <> "看取り") Or W(2).Cells(hit + 7, 4).Value2 <> W(5).Cells(r, 7).Value2 Then cnt = cnt + 1
+                End If
+            Else
+                cnt = cnt + 1
+            End If
+        End If
+    Next
+    WarnSettings = True
+    If cnt > 0 Then WarnSettings = (MsgBox("影響確認が必要な既存予約 " & cnt & " 件。自動取消は行いません。保存しますか？", vbYesNo + vbDefaultButton2) = vbYes)
+End Function
+
+Private Sub PruneDaily(ByVal path As String)
+    ' Keep latest successful snapshot per day, 30 days. Never touch unrelated folders.
+    On Error GoTo Warn
+    Dim fs As Object, folder As Object, days As Object, key As Variant, f As Object, drop As New Collection
+    Set fs = CreateObject("Scripting.FileSystemObject")
+    Set days = CreateObject("Scripting.Dictionary")
+    Set folder = fs.GetFolder(path)
+    For Each f In folder.SubFolders
+        If f.Name Like "########_######_#*" And fs.FileExists(f.Path & "\面会予定.xlsx") Then
+            key = Left$(f.Name, 8)
+            If Not days.Exists(key) Then
+                days.Add key, f.Path
+            ElseIf f.Path > days(key) Then
+                drop.Add days(key)
+                days(key) = f.Path
+            Else
+                drop.Add f.Path
+            End If
+        End If
+    Next
+    For Each key In days.Keys
+        If CStr(key) < Format$(Date - 29, "yyyymmdd") Then drop.Add days(key)
+    Next
+    For Each key In drop
+        fs.DeleteFolder CStr(key), True
+    Next
+    Exit Sub
+Warn:
+    Debug.Print "Snapshot retention warning: " & Err.Description
 End Sub

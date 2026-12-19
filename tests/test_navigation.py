@@ -24,7 +24,7 @@ class NavigationTests(unittest.TestCase):
     def test_all_residents_calendar_clears_selection(self):
         cells={name:Mock(String='selected') for name in ('B4','L4','M4','N4','O4','B9','B16','B17','B18','B20','B21','B3')}
         with patch.object(a,'cell',side_effect=lambda n,addr:cells[addr]), \
-             patch.object(a,'clear_next') as next_,patch.object(a,'calc'), \
+             patch.object(a,'clear_change'),patch.object(a,'clear_next') as next_,patch.object(a,'calc'), \
              patch.object(a,'calendar_view') as view:
             a.calendar_all.__wrapped__()
         self.assertTrue(all(v.String=='' for k,v in cells.items() if k!='B3'))
@@ -56,7 +56,7 @@ class NavigationTests(unittest.TestCase):
         document=Mock()
         document.CurrentController.ActiveSheet.Name='日時管理'
         with patch.object(a,'doc',return_value=document),patch.object(a,'write') as write, \
-             patch.object(a,'refresh_next'),patch.object(a,'notify'):
+             patch.object(a,'raw_rows',return_value=[]),patch.object(a,'refresh_next'),patch.object(a,'notify'):
             a.save_current.__wrapped__()
         write.assert_called_once_with(1)
 

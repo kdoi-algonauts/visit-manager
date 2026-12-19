@@ -8,12 +8,13 @@ $excel = $null; $book = $null
 try {
     $excel = New-Object -ComObject Excel.Application
     $excel.Visible = $false; $excel.DisplayAlerts = $false; $excel.AutomationSecurity = 3
+    $excel.ScreenUpdating = $false; $excel.EnableEvents = $false
     $book = $excel.Workbooks.Open($template)
     $project = $book.VBProject
     $module = $project.VBComponents.Add(1)
     $module.Name = 'Database'
     $module.CodeModule.AddFromString([IO.File]::ReadAllText((Join-Path $PSScriptRoot 'vba\Database.bas'), [Text.Encoding]::UTF8))
-    $project.VBComponents.Item($book.CodeName).CodeModule.AddFromString("Private Sub Workbook_Open()`r`n    ShowGuide`r`n    LoadAll`r`nEnd Sub`r`nPrivate Sub Workbook_SheetChange(ByVal Sh As Object, ByVal Target As Range)`r`n    If Sh.Name = `"受付`" Then`r`n        If Not Intersect(Target, Sh.Range(`"B4:F23`")) Is Nothing Then HomeChanged`r`n    End If`r`nEnd Sub")
+    $project.VBComponents.Item($book.CodeName).CodeModule.AddFromString("Private Sub Workbook_Open()`r`n    ShowGuide`r`n    LoadAll`r`nEnd Sub`r`nPrivate Sub Workbook_BeforeClose(Cancel As Boolean)`r`n    BackupNow`r`nEnd Sub`r`nPrivate Sub Workbook_SheetActivate(ByVal Sh As Object)`r`n    If Sh.Name = `"月間カレンダー`" Then RefreshCalendarNotes`r`nEnd Sub`r`nPrivate Sub Workbook_SheetBeforeDoubleClick(ByVal Sh As Object, ByVal Target As Range, Cancel As Boolean)`r`n    If Sh.Name = `"本日の予定`" And Target.CountLarge = 1 And Target.Row >= 8 And (Target.Column = 10 Or Target.Column = 11) Then`r`n        Cancel = True`r`n        TodayChoose Target.Row, Target.Column`r`n    End If`r`nEnd Sub`r`nPrivate Sub Workbook_SheetChange(ByVal Sh As Object, ByVal Target As Range)`r`n    If Sh.Name = `"受付`" Then`r`n        If Not Intersect(Target, Sh.Range(`"B4:F23`")) Is Nothing Then HomeChanged`r`n    End If`r`nEnd Sub")
     $home = $book.Worksheets.Item('氏名検索')
     $people = $book.Worksheets.Item('入居者管理')
     $schedule = $book.Worksheets.Item('日時管理')
@@ -22,16 +23,30 @@ try {
     $cal = $book.Worksheets.Item('月間カレンダー')
     $month = $book.Worksheets.Item('月間予約一覧')
     $guide = $book.Worksheets.Item('受付')
+    $today = $book.Worksheets.Add([Type]::Missing, $guide)
+    $today.Name = "本日の予定"
+    $excel.Calculation = -4135
     $formulas = Get-Content -Raw -Encoding UTF8 (Join-Path $PSScriptRoot 'formulas.json') | ConvertFrom-Json
     foreach($sheetEntry in $formulas.PSObject.Properties) {
         $target = $book.Worksheets.Item($sheetEntry.Name)
-        foreach($formula in $sheetEntry.Value.PSObject.Properties) {
-            $target.Range($formula.Name).Formula = $formula.Value
+        $groups = $sheetEntry.Value.PSObject.Properties | Group-Object { $_.Name -replace '[0-9]+$','' }
+        foreach($group in $groups) {
+            $entries = @($group.Group | Sort-Object { [int]($_.Name -replace '^[A-Z]+','') })
+            $i = 0
+            while($i -lt $entries.Count) {
+                $j = $i + 1
+                while($j -lt $entries.Count -and [int]($entries[$j].Name -replace '^[A-Z]+','') -eq (1 + [int]($entries[$j-1].Name -replace '^[A-Z]+',''))) {$j++}
+                $length = $j-$i
+                $arr = New-Object 'object[,]' $length,1
+                for($k=0;$k -lt $length;$k++) {$arr[$k,0]=$entries[$i+$k].Value}
+                $target.Range($entries[$i].Name+':'+$entries[$j-1].Name).Formula = $arr
+                $i=$j
+            }
         }
     }
     $people.Range('F8:F507').FillDown()
     $schedule.Range('J8:K207').FillDown()
-    $reservations.Range('K8:Q3007').FillDown()
+    $reservations.Range('K8:R3007').FillDown()
     $month.Range('A8:J3007').FillDown()
     $people.Range('A8:E507').ClearContents()
     $schedule.Range('A8:I207').ClearContents()
@@ -56,6 +71,7 @@ try {
     Add-Button $policy 'D4' '戻る' 'ShowHome'
     $reservations.Range('B4:C4').ClearContents()
     Add-Button $reservations 'D4' '戻る' 'ShowHome'
+    $cal.Range("A5").Value2 = "予約セルのメモに続柄・人数。1日5件を超える場合は全件一覧へ。"
     Add-Button $cal 'G3' '氏名検索へ' 'ShowHome'
     Add-Button $cal 'G4' '全件一覧' 'ShowMonthlyList'
     Add-Button $month 'H3' 'カレンダーへ' 'ShowCalendar'
@@ -68,10 +84,28 @@ try {
         @('B23:F23','予約登録','RegisterVisit'), @('B11:F11','状態更新','UpdateVisitStatus'))) {
         Add-Button $guide $entry[0] $entry[1] $entry[2]
     }
+    $today.Range("A2").Value2 = "本日の予定・過去未確定"
+    $today.Range("A5").Value2 = "未・済をダブルクリック。行を選んで上のボタンでも操作できます。"
+    $headers = @("予約ID","日付","開始","終了","氏名","所属","続柄","人数","状態","未","済")
+    for ($j=0;$j -lt $headers.Length;$j++) {$today.Cells.Item(7,$j+1).Value2=$headers[$j]}
+    $today.Range("A7:K7").Interior.Color = 5851685
+    $today.Range("A7:K7").Font.Color = 16777215
+    $today.Range("A:K").ColumnWidth = 15
+    $today.Range("E:E").ColumnWidth = 25
+    $today.Range("B8:B3007").NumberFormat = "yyyy-mm-dd"
+    $today.Range("C8:D3007").NumberFormat = "hh:mm"
+    Add-Button $today "A3:B3" "受付へ" "ShowGuide"
+    $today.Range("J:K").ColumnWidth = 8
+    Add-Button $today "C3:D3" "未に戻す" "TodayPending"
+    Add-Button $today "E3:F3" "済" "TodayCompleted"
+    Add-Button $today "G3:I3" "来訪なし" "TodayNoShow"
+    Add-Button $guide "A1:B1" "本日の予定" "ShowToday"
+    $guide.Range("C1:F1").Merge()
+    $guide.Range("C1").Formula = '=IF(''氏名検索''!$B$3<>"READY","DB未読込・登録不可",IF(COUNTIFS(''予約管理''!$D$8:$D$3007,"<"&TODAY(),''予約管理''!$J$8:$J$3007,"予約済み")>0,"過去未確定あり（本日の予定）",""))'
     $people.Range('F:F').EntireColumn.Hidden = $true
     $guide.Range('G:W').EntireColumn.Hidden = $true
-    $reservations.Range('K:Q').EntireColumn.Hidden = $true
-    $cal.Range('H:N').EntireColumn.Hidden = $true
+    $reservations.Range('K:R').EntireColumn.Hidden = $true
+    $cal.Range('H:U').EntireColumn.Hidden = $true
     $month.Range('I:J').EntireColumn.Hidden = $true
     try {
         $cal.PageSetup.PrintArea = '$A$1:$G$54'; $cal.PageSetup.Orientation = 2; $cal.PageSetup.PaperSize = 8; $cal.PageSetup.Zoom = $false; $cal.PageSetup.FitToPagesWide = 1; $cal.PageSetup.FitToPagesTall = 1
@@ -90,10 +124,21 @@ try {
     foreach($entry in @(@($guide,'B9'),@($guide,'B10'),@($guide,'B16'),@($guide,'B20'),@($people,'D8:D507'),@($people,'E8:E507'),@($schedule,'C8:C207'),@($schedule,'F8:F207'),@($schedule,'G8:G207'))) {
         $entry[0].Range($entry[1]).Validation.ShowError = $true
     }
-    foreach($sheet in @($home,$people,$schedule,$policy,$reservations,$cal,$month,$guide)) {$sheet.Protect()}
+    $guide.Range("A1:F1,A24:F26").RowHeight = 26
+    Add-Button $guide "A24" "バックアップ出力" "BackupNow"
+    $guide.Range("B24:F24").Merge()
+    $guide.Range("B24").Value2 = "未出力"
+    Add-Button $guide "A25:B25" "日時変更 / 中止" "StartChange"
+    $guide.Range("C25:F25").Merge()
+    $guide.Range("X4").Value2 = 0
+    $guide.Range("X:X").EntireColumn.Hidden = $true
+    $guide.Range("A26:F26").Merge()
+    $guide.Range("A26").Formula = '=IF(COUNTA(''予約管理''!A8:A3007)>=2400,"予約DBが80%以上です。管理者へ連絡してください。","")'
+    foreach($sheet in @($home,$people,$schedule,$policy,$reservations,$cal,$month,$guide,$today)) {$sheet.Protect()}
     $guide.Activate()
     $home.Visible = 0
     $excel.ActiveWindow.Zoom = 100
+    $excel.Calculation = -4105; $excel.CalculateFull(); $excel.EnableEvents = $true
     $book.SaveAs($output,52); $book.Close($false); $book = $null
     Write-Host "Built: $output"
 } finally {

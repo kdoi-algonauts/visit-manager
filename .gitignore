@@ -12,3 +12,5 @@ __pycache__/
 node_modules/
 .~lock.*
 db_*/
+
+backup/

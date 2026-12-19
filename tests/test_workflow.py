@@ -39,7 +39,7 @@ class WorkflowTests(unittest.TestCase):
         inputs={"B13":Mock(String="12/22 11:00 (予約5)"),"D13":Mock(String="取消")}
         engine={"B13":Mock(Value=5),"L6":Mock(Value=1),"D13":Mock(String="取消"),"D6":Mock(String="山田太郎")}
         for yes in (False,True):
-            with patch.object(a,"guard"),patch.object(a,"ensure_saved"),patch.object(a,"calc"),patch.object(a,"guard_selection"),patch.object(a,"cell",side_effect=lambda n,k:engine[k]),patch.object(a,"input_cell",side_effect=lambda k:inputs[k]),patch.object(a,"raw_rows",return_value=rows),patch.object(a,"confirm",return_value=yes),patch.object(a,"put") as put,patch.object(a,"write") as write,patch.object(a,"clear_draft"),patch.object(a,"refresh_next") as refresh,patch.object(a,"notify"):
+            with patch.object(a,"guard"),patch.object(a,"ensure_saved"),patch.object(a,"calc"),patch.object(a,"guard_selection"),patch.object(a,"cell",side_effect=lambda n,k:engine[k]),patch.object(a,"input_cell",side_effect=lambda k:inputs[k]),patch.object(a,"raw_rows",return_value=rows),patch.object(a,"confirm",return_value=yes),patch.object(a,"put") as put,patch.object(a,"write") as write,patch.object(a,"clear_change"),patch.object(a,"clear_draft"),patch.object(a,"refresh_next") as refresh,patch.object(a,"notify"):
                 a.update_visit.__wrapped__()
                 if yes:
                     self.assertEqual(put.call_args.args[1][0][-1],"取消")
