@@ -31,7 +31,7 @@ try {
     $people.Range('E8:E507').FillDown()
     $schedule.Range('J8:K207').FillDown()
     $reservations.Range('J8:P3007').FillDown()
-    $month.Range('A8:I3007').FillDown()
+    $month.Range('A8:J3007').FillDown()
     $people.Range('A8:D507').ClearContents()
     $schedule.Range('A8:I207').ClearContents()
     $policy.Range('A8:C20').ClearContents()
@@ -68,7 +68,8 @@ try {
     Add-Button $cal 'G4' '全件一覧' 'ShowMonthlyList'
     Add-Button $month 'H3' 'カレンダーへ' 'ShowCalendar'
     $reservations.Range('J:P').EntireColumn.Hidden = $true
-    $month.Range('I:I').EntireColumn.Hidden = $true
+    $cal.Range('H:N').EntireColumn.Hidden = $true
+    $month.Range('I:J').EntireColumn.Hidden = $true
     try {
         $cal.PageSetup.PrintArea = '$A$1:$G$54'; $cal.PageSetup.Orientation = 2; $cal.PageSetup.PaperSize = 8; $cal.PageSetup.Zoom = $false; $cal.PageSetup.FitToPagesWide = 1; $cal.PageSetup.FitToPagesTall = 1
         $month.PageSetup.PrintArea = '$A$1:$H$7'; $month.PageSetup.Orientation = 2; $month.PageSetup.Zoom = $false; $month.PageSetup.FitToPagesWide = 1; $month.PageSetup.FitToPagesTall = $false; $month.PageSetup.PrintTitleRows = '$7:$7'

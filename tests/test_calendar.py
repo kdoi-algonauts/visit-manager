@@ -23,4 +23,14 @@ class CalendarTests(unittest.TestCase):
     def test_list_uses_rank(self):
         self.assertIn("MATCH(ROW()-7",F["月間予約一覧"]["I8"])
         self.assertIn("'予約管理'!$P$8:$P$3007",F["月間予約一覧"]["I8"])
+    def test_all_residents_unfiltered(self):
+        self.assertNotIn("$L$6",F["予約管理"]["M8"])
+        self.assertNotIn("$H$4",F["月間カレンダー"]["F3"])
+        self.assertNotIn("$H$4",F["月間カレンダー"]["A9"])
+        self.assertNotIn("$J$4",F["月間予約一覧"]["I8"])
+    def test_highlight_uses_id_not_name(self):
+        self.assertIn("$L$6",F["月間カレンダー"]["H4"])
+        self.assertIn("'予約管理'!$B$8:$B$3007",F["月間カレンダー"]["H9"])
+        self.assertIn("'予約管理'!$B$8:$B$3007",F["月間予約一覧"]["J8"])
+        self.assertIn('ISNUMBER($H$4)',F["月間カレンダー"]["D4"])
 if __name__=="__main__": unittest.main()

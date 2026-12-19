@@ -15,7 +15,7 @@ def build(d):
     for name,fs in json.loads((ROOT/"src/formulas.json").read_text()).items():
         for addr,f in fs.items():
             d.Sheets.getByName(name).getCellRangeByName(addr).Formula=re.sub(r"'([^']+)'!",r"'\1'.",f).replace(",",";")
-    for i,span in [(1,"E8:E507"),(2,"J8:K207"),(4,"J8:P3007"),(6,"A8:I3007")]:
+    for i,span in [(1,"E8:E507"),(2,"J8:K207"),(4,"J8:P3007"),(6,"A8:J3007")]:
         sh[i].getCellRangeByName(span).fillAuto(uno.Enum("com.sun.star.sheet.FillDirection","TO_BOTTOM"),1)
     for i,span in [(1,"A8:D507"),(2,"A8:I207"),(3,"A8:C20"),(4,"A8:I3007")]:
         sh[i].getCellRangeByName(span).clearContents(23)
@@ -47,7 +47,8 @@ def build(d):
     button(4,"D4","戻る","home")
     button(5,"G3","氏名検索へ","home");button(5,"G4","全件一覧","month_view");button(6,"H3","カレンダーへ","calendar_view")
     for col in range(9,16):sh[4].Columns.getByIndex(col).IsVisible=False
-    sh[6].Columns.getByIndex(8).IsVisible=False
+    for col in range(7,14):sh[5].Columns.getByIndex(col).IsVisible=False
+    for col in (8,9):sh[6].Columns.getByIndex(col).IsVisible=False
     for i,spans in [(0,"B4 B10 D10 F10 H10 J10 B13 D13"),(1,"B8:D507"),(2,"B8:I207"),(3,"B8:C20")]:
         for span in spans.split():
             r=sh[i].getCellRangeByName(span);p=r.CellProtection;p.IsLocked=False;r.CellProtection=p
