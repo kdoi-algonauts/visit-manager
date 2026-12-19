@@ -176,6 +176,7 @@ def write(i):
         committed=_write_locked(i)
         _baseline=tuple(committed if j==i else data for j,data in enumerate(_baseline))
         backup_now()
+        refresh_calendar_notes()
 
 def _write_locked(i):
     guard()
@@ -221,12 +222,12 @@ def emergency_tables(rows, now):
     days={}
     future=[]
     for r in visits:
-        if r[9] not in ("予約済み","実施済み") or r[3]<start:continue
+        if r[9] not in ("予約済み","実施済み") or (r[3]<start and r[9]!="予約済み"):continue
         name=people[r[1]][1]
         if r[9]=="予約済み" or r[3]<end:
-            future.append((r[0],r[3],r[4],r[5],name,r[6],r[7],r[8],r[9]))
-        if r[3]<end:
-            days.setdefault(int(r[3]),[]).append(f"{fmt_time(r[4])}–{fmt_time(r[5])} {name} / {r[6]}"+("（済）" if r[9]=="実施済み" else ""))
+            future.append((r[0],r[3],r[4],r[5],name,r[6],r[7],r[8],display_status(r,now)))
+        if start<=r[3]<end:
+            days.setdefault(int(r[3]),[]).append(f"{fmt_time(r[4])}–{fmt_time(r[5])} {name} / {r[6]}"+("（済）" if r[9]=="実施済み" else "（未確定）" if display_status(r,now)=="実績未確定" else ""))
     cal=[("面会予約カレンダー",), (stamp,), ("期間: "+today.isoformat()+" ～ "+(month_end(today)-timedelta(days=1)).isoformat(),), ("月","火","水","木","金","土","日")]
     monday=start-today.weekday()
     for week in range(6):
@@ -238,7 +239,7 @@ def emergency_tables(rows, now):
         cal.append(("",)*7)
     return [
         ("月間カレンダー",cal,[4300]*7),
-        ("全予約一覧",[("全未来予約・期間内実施済み",),(stamp,),("予約ID","日付","開始","終了","氏名","所属","続柄","人数","状態")]+future,[2300,3300,2000,2000,4300,2600,2600,1600,2600]),
+        ("全予約一覧",[("全未来予約・期間内実施済み・過去未確定",),(stamp,),("予約ID","日付","開始","終了","氏名","所属","続柄","人数","状態")]+future,[2300,3300,2000,2000,4300,2600,2600,1600,2600]),
         ("入居者一覧",[("入居者一覧",),(stamp,),("ID","氏名","所属","状態","最終面会日")]+[(r[0],r[1],r[3],r[4],last.get(r[0],"")) for r in rows[0]],[1800,4300,2600,2600,3300]),
         ("緊急時の操作手順",[("緊急時の操作手順",),(stamp,),("これは閲覧用の記録です。正本は db 内のCSVです。",),("出力日時を確認。古い場合は最新のCSVと照合してください。",),("新規・変更は仮受付とし、受付日時・氏名・希望日時・連絡先を別紙に記録。",),("実績・取消も別紙に記録し、復旧後に正式DBへ照合・反映。",),("このファイルの編集内容はDBに反映されません。",)],[21000])
     ]
@@ -423,6 +424,7 @@ def policy_lists():
 def load_core():
     global _baseline
     _baseline=None
+    _today_touched.clear()
     clear_change()
     cell(0,"B3").String="LOADING"
     cell(0,"L4").String="";cell(0,"M4").String="";cell(0,"N4").String="";input_cell("B13").String="";input_cell("B4").String="";cell(0,"O4").String="";clear_draft();input_cell("B10").Formula="=TODAY()";clear_next()
@@ -440,6 +442,7 @@ def load_core():
         refresh_name_list()
         refresh_next()
         backup_now()
+        refresh_calendar_notes()
     except Exception:
         _baseline=None
         cell(0,"B3").String="ERROR"
@@ -498,28 +501,51 @@ def register_visit(*args):
     row=(max((positive(r[0]) for r in rows),default=0)+1,positive(cell(0,"L6").Value),text(cell(0,"D6").String),
          cell(0,"B10").Value,cell(0,"D10").Value,cell(0,"F10").Value,cell(0,"F6").String,
          relation,positive(cell(0,"J10").Value),"予約済み")
+    updated=[r[:9]+("取消",) if change_id and r[0]==change_id else r for r in rows]+[row]
+    commit_visit_rows(rows,updated)
+    clear_change();clear_draft();refresh_next();notify("予約変更完了" if change_id else "予約登録完了")
+
+def commit_visit_rows(previous, updated):
+    """One transaction boundary for every reservation command."""
     try:
-        updated=[r[:9]+("取消",) if change_id and r[0]==change_id else r for r in rows]+[row]
         put(3,updated);write(3)
     except Exception:
-        put(3,rows);raise
-    clear_change();clear_draft();refresh_next();notify("予約変更完了" if change_id else "予約登録完了")
+        put(3,previous);raise
+
+def status_transition(record, target, now, correction=False):
+    """Persistent status policy: elapsed time never changes the CSV by itself."""
+    previous=record[9]
+    if previous==target:return False
+    if previous=="予約済み":
+        allowed=("取消","実施済み","来訪なし") if not correction else ("実施済み","来訪なし")
+        if target not in allowed:raise ValueError("変更できない予約状態です。")
+    elif not (correction and previous in ("実施済み","来訪なし") and target=="予約済み"):
+        raise ValueError("変更できない予約状態です。")
+    if target!="取消" and record[3]>date_serial(now.date()):
+        raise ValueError("未来の面会は実績確定できません。")
+    if target=="来訪なし" and record[3]+record[5]>date_serial(now.date())+(now-datetime.combine(now.date(),datetime.min.time())).total_seconds()/86400:
+        raise ValueError("予定終了時刻までは来訪なしにできません。")
+    return True
+
+def change_visit_status(rid,target,resident=None,correction=False):
+    rows=raw_rows(3)
+    for pos,r in enumerate(rows):
+        if positive(r[0])!=rid:continue
+        if resident is not None and positive(r[1])!=resident:
+            raise ValueError("対象者・予約状態を確認してください。")
+        if not status_transition(r,target,datetime.now(),correction):return False
+        if not (correction and r[9]=="予約済み" and target=="実施済み"):
+            if not confirm(f"{r[2]} / {(EPOCH+timedelta(days=r[3])).isoformat()} {fmt_time(r[4])} を {target} に変更しますか？"):return False
+        updated=list(rows);updated[pos]=r[:9]+(target,)
+        commit_visit_rows(rows,updated)
+        return True
+    raise ValueError("予約ID不明")
 
 @action
 def update_visit(*args):
     guard();ensure_saved();calc();guard_selection()
     rid=positive(cell(0,"B13").Value);resident=positive(cell(0,"L6").Value);target=cell(0,"D13").String
-    rows=raw_rows(3);new=list(rows)
-    for pos,r in enumerate(rows):
-        if positive(r[0])==rid:
-            if positive(r[1])!=resident or r[9]!="予約済み": raise ValueError("対象者・予約状態を確認してください。")
-            if target not in ("取消","実施済み","来訪なし"): raise ValueError("変更状態不正")
-            if target!="取消" and r[3]>(date.today()-EPOCH).days: raise ValueError("未来の面会は実績確定できません。")
-            new[pos]=r[:9]+(target,);break
-    else: raise ValueError("予約ID不明")
-    if not confirm(f"{cell(0,'D6').String} の予約 {input_cell('B13').String} を {target} に変更しますか？"):return
-    try: put(3,new);write(3)
-    except Exception: put(3,rows);raise
+    if not change_visit_status(rid,target,resident):return
     clear_change();input_cell("B13").String="";input_cell("D13").String="取消";clear_draft();refresh_next();notify("予約状態更新完了")
 
 def clear_next():
@@ -573,10 +599,12 @@ def fmt_time(t):
 @action
 def next_available(*args):
     search_next(True)
+    enforce_minimum_date(False)
 
 def refresh_next():
     clear_next();calc()
     if cell(0,"L6").Value>0:search_next(False)
+    enforce_minimum_date(False)
 
 def home_changed(*args):
     if _busy or cell(0,"B3").String!="READY":return
@@ -591,7 +619,25 @@ def _name_changed(*args):
 
 @action
 def _input_changed(*args):
+    if enforce_minimum_date(True):return
     if input_cell("B10").Value!=cell(7,"V12").Value:clear_draft()
+
+def enforce_minimum_date(show_error):
+    """Reject early dates (including pasted dates), keep the date list optional.
+    O40 is the same calculated lower bound used by the date drop-down.
+    """
+    calc()
+    if cell(7,"V7").Value!=1:return False
+    field=input_cell("B10")
+    if not field.String:return False
+    minimum=cell(0,"O40").Value
+    value=field.Value
+    if value>=minimum and value==int(value):return False
+    field.String=""
+    clear_draft()
+    if show_error:
+        notify(f"希望日は {(EPOCH+timedelta(days=int(minimum))).isoformat()} 以降の日付を入力してください。",True)
+    return True
 
 def search_next(apply):
     clear_next();calc()
@@ -642,7 +688,59 @@ def schedule(*args): doc().CurrentController.setActiveSheet(sheet(2))
 def policy(*args): doc().CurrentController.setActiveSheet(sheet(3))
 def reservations(*args): doc().CurrentController.setActiveSheet(sheet(4))
 
+def calendar_note_plan(calendar, reservations):
+    """Use exactly the same day/rank key as the calendar formula (not a name).
+    Calendar is A7:G54; reservation rows are A:N including computed key N.
+    """
+    by_key={int(r[13]):r for r in reservations if isinstance(r[13],(float,int)) and r[13]>0}
+    result={}
+    for week in range(6):
+        base=week*8
+        for col,day in enumerate(calendar[base]):
+            if not isinstance(day,(int,float)) or not day:continue
+            for rank in range(1,6):
+                row=base+1+rank
+                record=by_key.get(int(day)*10000+rank)
+                if record and calendar[row][col]:
+                    result[(col,row+6)]=f"続柄：{record[7]}\n人数：{int(record[8])} 人"
+    return result
+
+_calendar_notes_busy=False
+def refresh_calendar_notes(*args):
+    global _calendar_notes_busy
+    if _calendar_notes_busy:return
+    _calendar_notes_busy=True
+    try:
+        s=sheet(5)
+        protected=s.isProtected()
+        if protected:s.unprotect("")
+        try:
+            # Replace only notes in booking-cell positions, not unrelated annotations.
+            annotations=s.getAnnotations()
+            plan={}
+            if cell(0,"B3").String=="READY":
+                calc()
+                plan=calendar_note_plan(s.getCellRangeByName("A7:G54").getDataArray(),
+                    sheet(4).getCellRangeByPosition(0,7,13,6+LIMITS[3]).getDataArray())
+            for i in range(annotations.getCount()-1,-1,-1):
+                note=annotations.getByIndex(i);pos=note.getPosition()
+                if 0<=pos.Column<7 and 8<=pos.Row<=52 and 2<=(pos.Row-6)%8<=6:
+                    key=(pos.Column,pos.Row)
+                    if key in plan and note.getString()==plan[key]:
+                        del plan[key]
+                    else:annotations.removeByIndex(i)
+            for (col,row),message in plan.items():
+                address=s.getCellByPosition(col,row).getCellAddress()
+                annotations.insertNew(address,message)
+        finally:
+            if protected:s.protect("")
+    except Exception as exc:
+        print("Calendar note refresh warning:",exc)
+    finally:
+        _calendar_notes_busy=False
+
 def calendar_view(*args):
+    refresh_calendar_notes()
     doc().CurrentController.setActiveSheet(sheet(5))
 
 def month_view(*args):
@@ -655,51 +753,81 @@ def month_view(*args):
         notify("印刷範囲の更新に失敗しました。印刷範囲を確認してください: "+str(exc),True)
 
 
-def daily_rows(rows, now):
-    """Today's live visits plus all overdue booked records, sorted by time."""
+def display_status(record, now):
+    """Same projection as the shared reservation sheet R formula."""
+    if record[9]!="予約済み":return record[9]
+    current=date_serial(now.date())+(now-datetime.combine(now.date(),datetime.min.time())).total_seconds()/86400
+    return "実績未確定" if record[3]+record[5]<=current else "予約済み"
+
+_today_touched=set()
+
+def daily_rows(rows, now, touched=()):
+    """Today's live visits plus all past unresolved records, sorted by time."""
     today=date_serial(now.date())
     names={r[0]:r[1] for r in rows[0]}
-    return sorted([(r[0],r[3],r[4],r[5],names[r[1]],r[6],r[7],r[8],r[9])
+    return sorted([(r[0],r[3],r[4],r[5],names[r[1]],r[6],r[7],r[8],display_status(r,now),
+                    "● 未" if r[9]=="予約済み" else "○ 未",
+                    "● 済" if r[9]=="実施済み" else "○ 済" if r[9]=="予約済み" else "—")
                    for r in rows[3] if (r[3]==today and r[9] in ("予約済み","実施済み","来訪なし"))
-                   or (r[3]<today and r[9]=="予約済み")],key=lambda r:(r[1],r[2],r[0]))
+                   or (r[3]<today and (r[9]=="予約済み" or (r[0] in touched and r[9] in ("実施済み","来訪なし"))))],key=lambda r:(r[1],r[2],r[0]))
 
 def render_today():
     if cell(0,"B3").String!="READY":raise ValueError("DBを読み込んでください。")
     s=sheet(8)
-    data=daily_rows([raw_rows(0),[],[],raw_rows(3)],datetime.now())
-    rng=s.getCellRangeByPosition(0,7,8,6+LIMITS[3]);rng.clearContents(23)
-    if data:s.getCellRangeByPosition(0,7,8,6+len(data)).setDataArray(tuple(data))
+    data=daily_rows([raw_rows(0),[],[],raw_rows(3)],datetime.now(),_today_touched)
+    rng=s.getCellRangeByPosition(0,7,10,6+LIMITS[3]);rng.clearContents(23)
+    rng.CharColor=0x202020
+    if data:
+        s.getCellRangeByPosition(0,7,10,6+len(data)).setDataArray(tuple(data))
+        for i,r in enumerate(data,7):
+            if r[8] in ("実施済み","実績未確定","来訪なし"):
+                s.getCellRangeByPosition(1,i,8,i).CharColor=0xB05A13 if r[8]=="実績未確定" else 0x808080
     current=date_serial(date.today())
-    overdue=sum(r[1]<current and r[8]=="予約済み" for r in data)
-    s.getCellRangeByName("A4").String=f"本日 {sum(r[1]==current for r in data)} 件 / 過去未確定 {overdue} 件"
+    overdue=sum(r[8]=="実績未確定" for r in data)
+    s.getCellRangeByName("A4").String=f"本日 {sum(r[1]==current for r in data)} 件 / 実績未確定 {overdue} 件"
     doc().CurrentController.setActiveSheet(s)
 
 @action
 def today_view(*args):render_today()
 
-def direct_status(target):
+def direct_status(target, row=None):
     guard();ensure_saved()
-    selection=doc().CurrentController.getSelection()
-    row=selection.getRangeAddress().StartRow
+    controller=doc().CurrentController
+    if controller.ActiveSheet.Name!=SHEET_NAMES[8]:raise ValueError("本日の予定を開いてください。")
+    if row is None:
+        address=controller.getSelection().getRangeAddress()
+        if address.StartRow!=address.EndRow:raise ValueError("予約行を1行選択してください。")
+        row=address.StartRow
     if row<7 or row>=7+LIMITS[3]:raise ValueError("対象の予約行を選択してください。")
     rid=positive(sheet(8).getCellByPosition(0,row).Value)
-    rows=raw_rows(3);new=list(rows)
-    for i,r in enumerate(rows):
-        if r[0]!=rid:continue
-        if r[9]!="予約済み":raise ValueError("予約済みだけを更新できます。")
-        if r[3]>date_serial(date.today()):raise ValueError("未来予約は実績確定できません。")
-        if not confirm(f"{r[2]} / {(EPOCH+timedelta(days=r[3])).isoformat()} {fmt_time(r[4])} を {target} に変更しますか？"):return
-        new[i]=r[:9]+(target,)
-        try:put(3,new);write(3)
-        except Exception:put(3,rows);raise
-        refresh_next();render_today();notify("実績更新完了");return
-    raise ValueError("予約ID不明")
+    if change_visit_status(rid,target,correction=True):
+        _today_touched.add(rid)
+        refresh_next();render_today()
 
 @action
 def today_completed(*args):direct_status("実施済み")
 
 @action
+def today_pending(*args):direct_status("予約済み")
+
+@action
 def today_no_show(*args):direct_status("来訪なし")
+
+@action
+def today_double_click(*args):
+    # Calc supplies the clicked cell/range; never infer a row from a stale selection.
+    if not args:return
+    target=getattr(args[0],"Source",args[0])
+    if hasattr(target,"getCellAddress"):
+        address=target.getCellAddress();row,col=address.Row,address.Column
+    elif hasattr(target,"getRangeAddress"):
+        address=target.getRangeAddress()
+        if address.StartRow!=address.EndRow or address.StartColumn!=address.EndColumn:return
+        row,col=address.StartRow,address.StartColumn
+    else:return
+    if row>=7 and col in (9,10):
+        direct_status("予約済み" if col==9 else "実施済み",row)
+
 
 def change_warnings(index, proposed, people, visits):
     future=[r for r in visits if r[9]=="予約済み" and r[3]>=date_serial(date.today())]
@@ -741,4 +869,4 @@ def start_change(*args):
 @action
 def manual_backup(*args):backup_now()
 
-g_exportedScripts=(manual_backup,start_change,today_view,today_completed,today_no_show,close_app,open_app,guide,calendar_all,home_changed,next_available,load_all,save_current,add_current,register_visit,update_visit,home,people,schedule,policy,reservations,calendar_view,month_view)
+g_exportedScripts=(refresh_calendar_notes,manual_backup,start_change,today_view,today_completed,today_pending,today_no_show,today_double_click,close_app,open_app,guide,calendar_all,home_changed,next_available,load_all,save_current,add_current,register_visit,update_visit,home,people,schedule,policy,reservations,calendar_view,month_view)

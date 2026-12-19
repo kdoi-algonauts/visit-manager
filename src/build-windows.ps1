@@ -14,7 +14,7 @@ try {
     $module = $project.VBComponents.Add(1)
     $module.Name = 'Database'
     $module.CodeModule.AddFromString([IO.File]::ReadAllText((Join-Path $PSScriptRoot 'vba\Database.bas'), [Text.Encoding]::UTF8))
-    $project.VBComponents.Item($book.CodeName).CodeModule.AddFromString("Private Sub Workbook_Open()`r`n    ShowGuide`r`n    LoadAll`r`nEnd Sub`r`nPrivate Sub Workbook_BeforeClose(Cancel As Boolean)`r`n    BackupNow`r`nEnd Sub`r`nPrivate Sub Workbook_SheetChange(ByVal Sh As Object, ByVal Target As Range)`r`n    If Sh.Name = `"受付`" Then`r`n        If Not Intersect(Target, Sh.Range(`"B4:F23`")) Is Nothing Then HomeChanged`r`n    End If`r`nEnd Sub")
+    $project.VBComponents.Item($book.CodeName).CodeModule.AddFromString("Private Sub Workbook_Open()`r`n    ShowGuide`r`n    LoadAll`r`nEnd Sub`r`nPrivate Sub Workbook_BeforeClose(Cancel As Boolean)`r`n    BackupNow`r`nEnd Sub`r`nPrivate Sub Workbook_SheetActivate(ByVal Sh As Object)`r`n    If Sh.Name = `"月間カレンダー`" Then RefreshCalendarNotes`r`nEnd Sub`r`nPrivate Sub Workbook_SheetBeforeDoubleClick(ByVal Sh As Object, ByVal Target As Range, Cancel As Boolean)`r`n    If Sh.Name = `"本日の予定`" And Target.CountLarge = 1 And Target.Row >= 8 And (Target.Column = 10 Or Target.Column = 11) Then`r`n        Cancel = True`r`n        TodayChoose Target.Row, Target.Column`r`n    End If`r`nEnd Sub`r`nPrivate Sub Workbook_SheetChange(ByVal Sh As Object, ByVal Target As Range)`r`n    If Sh.Name = `"受付`" Then`r`n        If Not Intersect(Target, Sh.Range(`"B4:F23`")) Is Nothing Then HomeChanged`r`n    End If`r`nEnd Sub")
     $home = $book.Worksheets.Item('氏名検索')
     $people = $book.Worksheets.Item('入居者管理')
     $schedule = $book.Worksheets.Item('日時管理')
@@ -46,7 +46,7 @@ try {
     }
     $people.Range('F8:F507').FillDown()
     $schedule.Range('J8:K207').FillDown()
-    $reservations.Range('K8:Q3007').FillDown()
+    $reservations.Range('K8:R3007').FillDown()
     $month.Range('A8:J3007').FillDown()
     $people.Range('A8:E507').ClearContents()
     $schedule.Range('A8:I207').ClearContents()
@@ -71,6 +71,7 @@ try {
     Add-Button $policy 'D4' '戻る' 'ShowHome'
     $reservations.Range('B4:C4').ClearContents()
     Add-Button $reservations 'D4' '戻る' 'ShowHome'
+    $cal.Range("A5").Value2 = "予約セルのメモに続柄・人数。1日5件を超える場合は全件一覧へ。"
     Add-Button $cal 'G3' '氏名検索へ' 'ShowHome'
     Add-Button $cal 'G4' '全件一覧' 'ShowMonthlyList'
     Add-Button $month 'H3' 'カレンダーへ' 'ShowCalendar'
@@ -84,25 +85,27 @@ try {
         Add-Button $guide $entry[0] $entry[1] $entry[2]
     }
     $today.Range("A2").Value2 = "本日の予定・過去未確定"
-    $today.Range("A5").Value2 = "予約行を選択して実績を更新してください。"
-    $headers = @("予約ID","日付","開始","終了","氏名","所属","続柄","人数","状態")
+    $today.Range("A5").Value2 = "未・済をダブルクリック。行を選んで上のボタンでも操作できます。"
+    $headers = @("予約ID","日付","開始","終了","氏名","所属","続柄","人数","状態","未","済")
     for ($j=0;$j -lt $headers.Length;$j++) {$today.Cells.Item(7,$j+1).Value2=$headers[$j]}
-    $today.Range("A7:I7").Interior.Color = 5851685
-    $today.Range("A7:I7").Font.Color = 16777215
-    $today.Range("A:I").ColumnWidth = 15
+    $today.Range("A7:K7").Interior.Color = 5851685
+    $today.Range("A7:K7").Font.Color = 16777215
+    $today.Range("A:K").ColumnWidth = 15
     $today.Range("E:E").ColumnWidth = 25
     $today.Range("B8:B3007").NumberFormat = "yyyy-mm-dd"
     $today.Range("C8:D3007").NumberFormat = "hh:mm"
     Add-Button $today "A3:B3" "受付へ" "ShowGuide"
-    Add-Button $today "C3:E3" "実施済み" "TodayCompleted"
-    Add-Button $today "F3:H3" "来訪なし" "TodayNoShow"
+    $today.Range("J:K").ColumnWidth = 8
+    Add-Button $today "C3:D3" "未に戻す" "TodayPending"
+    Add-Button $today "E3:F3" "済" "TodayCompleted"
+    Add-Button $today "G3:I3" "来訪なし" "TodayNoShow"
     Add-Button $guide "A1:B1" "本日の予定" "ShowToday"
     $guide.Range("C1:F1").Merge()
     $guide.Range("C1").Formula = '=IF(''氏名検索''!$B$3<>"READY","DB未読込・登録不可",IF(COUNTIFS(''予約管理''!$D$8:$D$3007,"<"&TODAY(),''予約管理''!$J$8:$J$3007,"予約済み")>0,"過去未確定あり（本日の予定）",""))'
     $people.Range('F:F').EntireColumn.Hidden = $true
     $guide.Range('G:W').EntireColumn.Hidden = $true
-    $reservations.Range('K:Q').EntireColumn.Hidden = $true
-    $cal.Range('H:N').EntireColumn.Hidden = $true
+    $reservations.Range('K:R').EntireColumn.Hidden = $true
+    $cal.Range('H:U').EntireColumn.Hidden = $true
     $month.Range('I:J').EntireColumn.Hidden = $true
     try {
         $cal.PageSetup.PrintArea = '$A$1:$G$54'; $cal.PageSetup.Orientation = 2; $cal.PageSetup.PaperSize = 8; $cal.PageSetup.Zoom = $false; $cal.PageSetup.FitToPagesWide = 1; $cal.PageSetup.FitToPagesTall = 1
