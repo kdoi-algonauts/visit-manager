@@ -126,6 +126,10 @@ def configure(d):
     sh[6].setPrintTitleRows(True)
     for s in sh:s.protect("")
     uno.invoke(d.Events,"replaceByName",("OnLoad",uno.Any("[]com.sun.star.beans.PropertyValue",(prop("EventType","Script"),prop("Script",uri("open_app"))))))
+    uno.invoke(d.Events,"replaceByName",("OnPrepareUnload",uno.Any("[]com.sun.star.beans.PropertyValue",(prop("EventType","Script"),prop("Script",uri("close_app"))))))
+    sh[7].getCellRangeByName("A24").String="バックアップ"
+    sh[7].getCellRangeByName("B24:F24").merge(True)
+    sh[7].getCellRangeByName("B24").String="未出力"
     try:
         sheet_events=sh[7].getEvents()
         if not sheet_events.hasByName("OnChange"): raise RuntimeError(str(sheet_events.getElementNames()))

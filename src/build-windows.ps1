@@ -13,7 +13,7 @@ try {
     $module = $project.VBComponents.Add(1)
     $module.Name = 'Database'
     $module.CodeModule.AddFromString([IO.File]::ReadAllText((Join-Path $PSScriptRoot 'vba\Database.bas'), [Text.Encoding]::UTF8))
-    $project.VBComponents.Item($book.CodeName).CodeModule.AddFromString("Private Sub Workbook_Open()`r`n    ShowGuide`r`n    LoadAll`r`nEnd Sub`r`nPrivate Sub Workbook_SheetChange(ByVal Sh As Object, ByVal Target As Range)`r`n    If Sh.Name = `"受付`" Then`r`n        If Not Intersect(Target, Sh.Range(`"B4:F23`")) Is Nothing Then HomeChanged`r`n    End If`r`nEnd Sub")
+    $project.VBComponents.Item($book.CodeName).CodeModule.AddFromString("Private Sub Workbook_Open()`r`n    ShowGuide`r`n    LoadAll`r`nEnd Sub`r`nPrivate Sub Workbook_BeforeClose(Cancel As Boolean)`r`n    BackupNow`r`nEnd Sub`r`nPrivate Sub Workbook_SheetChange(ByVal Sh As Object, ByVal Target As Range)`r`n    If Sh.Name = `"受付`" Then`r`n        If Not Intersect(Target, Sh.Range(`"B4:F23`")) Is Nothing Then HomeChanged`r`n    End If`r`nEnd Sub")
     $home = $book.Worksheets.Item('氏名検索')
     $people = $book.Worksheets.Item('入居者管理')
     $schedule = $book.Worksheets.Item('日時管理')
@@ -90,6 +90,9 @@ try {
     foreach($entry in @(@($guide,'B9'),@($guide,'B10'),@($guide,'B16'),@($guide,'B20'),@($people,'D8:D507'),@($people,'E8:E507'),@($schedule,'C8:C207'),@($schedule,'F8:F207'),@($schedule,'G8:G207'))) {
         $entry[0].Range($entry[1]).Validation.ShowError = $true
     }
+    $guide.Range("A24").Value2 = "バックアップ"
+    $guide.Range("B24:F24").Merge()
+    $guide.Range("B24").Value2 = "未出力"
     foreach($sheet in @($home,$people,$schedule,$policy,$reservations,$cal,$month,$guide)) {$sheet.Protect()}
     $guide.Activate()
     $home.Visible = 0

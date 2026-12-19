@@ -297,6 +297,7 @@ Public Sub LoadAll()
     Application.CalculateFull
     RefreshNameList
     RefreshNext
+    BackupNow
     Exit Sub
 Failed:
     why = Err.Description
@@ -320,6 +321,7 @@ Private Sub SaveDb(ByVal n As Long)
     If ReadText(tmp) <> s Then Err.Raise 5, , "Temporary CSV verification failed."
     If MoveFileExW(StrPtr(tmp), StrPtr(p), 9) = 0 Then Err.Raise 5, , "Could not replace CSV."
     snapshots(n) = s
+    BackupNow
 End Sub
 Private Sub CheckSaved()
     Dim n As Long
@@ -651,4 +653,157 @@ Restore:
 Failed:
     MsgBox Err.Description, vbExclamation
     Resume Restore
+End Sub
+
+' Value-only emergency workbook. Use persisted CSVs, not potentially edited sheets.
+Private Function CsvRows(ByVal n As Long) As Collection
+    Dim lines As Variant, i As Long, a As Variant, result As New Collection
+    lines = Split(Replace(ReadText(DbPath(n)), vbCrLf, vbLf), vbLf)
+    If lines(0) <> Header(n) Then Err.Raise 5, , "CSV header mismatch."
+    For i = 1 To UBound(lines)
+        If Len(lines(i)) > 0 Then
+            a = ParseLine(CStr(lines(i)), NCols(n))
+            result.Add a
+        End If
+    Next
+    Set CsvRows = result
+End Function
+
+Private Sub SnapshotHeader(ByVal sh As Worksheet, ByVal row As Long, ByVal labels As Variant)
+    Dim i As Long
+    For i = 0 To UBound(labels)
+        sh.Cells(row, i + 1).Value2 = labels(i)
+    Next
+    With sh.Range(sh.Cells(row, 1), sh.Cells(row, UBound(labels) + 1))
+        .Interior.Color = RGB(37, 74, 89)
+        .Font.Color = vbWhite
+        .Font.Bold = True
+    End With
+End Sub
+
+Public Sub BackupNow()
+    Dim b As Workbook, c As Worksheet, v As Worksheet, p As Worksheet, ins As Worksheet
+    Dim people As Collection, visits As Collection, names As Object, last As Object, counts As Object
+    Dim root As String, daily As String, tmp As String, stamp As String, a As Variant, i As Long, j As Long
+    Dim dt As Date, finish As Date, monday As Date, week As Long, col As Long, rr As Long, vr As Long, pr As Long
+    Dim key As String, label As String, oldAlerts As Boolean, reason As String
+    If Not loaded Or ThisWorkbook.ReadOnly Then Exit Sub
+    oldAlerts = Application.DisplayAlerts
+    On Error GoTo Failed
+    Set people = CsvRows(2): Set visits = CsvRows(5)
+    Set names = CreateObject("Scripting.Dictionary"): Set last = CreateObject("Scripting.Dictionary")
+    Set counts = CreateObject("Scripting.Dictionary")
+    For Each a In people
+        names.Add a(1), a(2)
+    Next
+    For Each a In visits
+        If Not names.Exists(a(2)) Then Err.Raise 5, , "Unknown resident in reservation."
+        If a(10) = "completed" And CDate(a(4)) <= Date Then
+            If Not last.Exists(a(2)) Then last.Add a(2), a(4)
+            If a(4) > last(a(2)) Then last(a(2)) = a(4)
+        End If
+        If (a(10) = "booked" Or a(10) = "completed") And CDate(a(4)) >= Date And CDate(a(4)) < DateAdd("m", 1, Date) Then
+            key = a(4)
+            If Not counts.Exists(key) Then counts.Add key, 0
+            counts(key) = counts(key) + 1
+        End If
+    Next
+    root = ThisWorkbook.Path & "\backup"
+    If Dir(root, vbDirectory) = "" Then MkDir root
+    If Dir(root & "\daily", vbDirectory) = "" Then MkDir root & "\daily"
+    stamp = Format$(Now, "yyyymmdd_hhnnss") & "_" & Format$(Timer * 1000, "0")
+    daily = root & "\daily\" & stamp
+    MkDir daily
+    For i = 2 To 5
+        FileCopy DbPath(i), daily & "\" & DbName(i)
+    Next
+    Set b = Workbooks.Add(xlWBATWorksheet)
+    Set c = b.Worksheets(1): c.Name = "月間カレンダー"
+    Set v = b.Worksheets.Add(After:=c): v.Name = "全予約一覧"
+    Set p = b.Worksheets.Add(After:=v): p.Name = "入居者一覧"
+    Set ins = b.Worksheets.Add(After:=p): ins.Name = "緊急時の操作手順"
+    For Each a In Array(c, v, p, ins)
+        a.Cells(2, 1).Value2 = "出力日時: " & Format$(Now, "yyyy-mm-dd hh:nn:ss")
+    Next
+    finish = DateAdd("m", 1, Date): monday = Date - Weekday(Date, vbMonday) + 1
+    c.Cells(1, 1) = "面会予約カレンダー"
+    c.Cells(3, 1) = Format$(Date, "yyyy-mm-dd") & " ～ " & Format$(finish - 1, "yyyy-mm-dd")
+    SnapshotHeader c, 4, Array("月", "火", "水", "木", "金", "土", "日")
+    rr = 5
+    For week = 0 To 5
+        If monday + week * 7 >= finish Then Exit For
+        j = 1
+        For col = 1 To 7
+            dt = monday + week * 7 + col - 1: key = Format$(dt, "yyyy-mm-dd")
+            If dt >= Date And dt < finish Then
+                c.Cells(rr, col).Value2 = CDbl(dt)
+                c.Cells(rr, col).NumberFormat = "yyyy-mm-dd"
+                If counts.Exists(key) Then j = Application.Max(j, counts(key))
+                i = rr + 1
+                For Each a In visits
+                    If a(4) = key And (a(10) = "booked" Or a(10) = "completed") Then
+                        label = a(5) & "–" & a(6) & " " & names(a(2)) & " / " & a(7)
+                        If a(10) = "completed" Then label = label & "（済）"
+                        c.Cells(i, col).Value2 = label: i = i + 1
+                    End If
+                Next
+            End If
+        Next
+        c.Range(c.Cells(rr, 1), c.Cells(rr, 7)).Interior.Color = RGB(231, 239, 242)
+        rr = rr + j + 2
+    Next
+    c.Columns("A:G").ColumnWidth = 28
+    c.Range("A5:G" & rr).WrapText = True
+    c.Range("A5:G" & rr).Rows.RowHeight = 31
+    v.Cells(1, 1) = "全未来予約・期間内実施済み"
+    SnapshotHeader v, 3, Array("予約ID", "日付", "開始", "終了", "氏名", "所属", "続柄", "人数", "状態")
+    vr = 4
+    For Each a In visits
+        If CDate(a(4)) >= Date And (a(10) = "booked" Or (a(10) = "completed" And CDate(a(4)) < finish)) Then
+            v.Cells(vr, 1) = CLng(a(1)): v.Cells(vr, 2) = CDbl(CDate(a(4)))
+            v.Cells(vr, 3) = Decode(5, 5, CStr(a(5))): v.Cells(vr, 4) = Decode(5, 6, CStr(a(6)))
+            v.Cells(vr, 5) = names(a(2)): v.Cells(vr, 6) = a(7): v.Cells(vr, 7) = a(8)
+            v.Cells(vr, 8) = CLng(a(9)): v.Cells(vr, 9) = StatusText(CStr(a(10)), True)
+            vr = vr + 1
+        End If
+    Next
+    If vr > 4 Then v.Range("A3:I" & vr - 1).Sort Key1:=v.Range("B4"), Order1:=xlAscending, Key2:=v.Range("C4"), Order2:=xlAscending, Header:=xlYes
+    v.Columns("B").NumberFormat = "yyyy-mm-dd": v.Columns("C:D").NumberFormat = "[h]:mm"
+    v.Columns("A:I").AutoFit: v.Columns("E").ColumnWidth = 25
+    p.Cells(1, 1) = "入居者一覧"
+    SnapshotHeader p, 3, Array("ID", "氏名", "所属", "状態", "最終面会日")
+    pr = 4
+    For Each a In people
+        p.Cells(pr, 1) = CLng(a(1)): p.Cells(pr, 2) = a(2): p.Cells(pr, 3) = a(4)
+        p.Cells(pr, 4) = StatusText(CStr(a(5)), True)
+        If last.Exists(a(1)) Then p.Cells(pr, 5) = CDbl(CDate(last(a(1))))
+        pr = pr + 1
+    Next
+    p.Columns("E").NumberFormat = "yyyy-mm-dd": p.Columns("A:E").AutoFit
+    p.Columns("B").ColumnWidth = 25
+    ins.Cells(1, 1) = "緊急時の操作手順"
+    ins.Cells(3, 1) = "閲覧用です。正本は db 内のCSVです。出力日時を確認してください。"
+    ins.Cells(4, 1) = "新規・変更は仮受付。受付日時・氏名・希望日時を別紙に記録。"
+    ins.Cells(5, 1) = "実績・取消も記録し、復旧後に正式DBへ照合・反映。"
+    ins.Cells(6, 1) = "このファイルの編集内容はDBに反映されません。"
+    ins.Columns("A").ColumnWidth = 105
+    c.Activate
+    tmp = root & "\.calendar-" & stamp & ".xlsx"
+    Application.DisplayAlerts = False
+    b.SaveAs tmp, xlOpenXMLWorkbook
+    b.Close False: Set b = Nothing
+    If FileLen(tmp) = 0 Then Err.Raise 5, , "Empty XLSX."
+    FileCopy tmp, daily & "\面会予定.xlsx"
+    If MoveFileExW(StrPtr(tmp), StrPtr(root & "\面会予定_最新.xlsx"), 9) = 0 Then Err.Raise 5, , "Backup replace failed."
+    Application.DisplayAlerts = oldAlerts
+    W(8).Range("B24").Value2 = "バックアップ更新: " & Format$(Now, "mm/dd hh:nn")
+    Exit Sub
+Failed:
+    reason = Err.Description
+    On Error Resume Next
+    If Not b Is Nothing Then b.Close False
+    If Len(tmp) > 0 Then Kill tmp
+    Application.DisplayAlerts = oldAlerts
+    W(8).Range("B24").Value2 = "バックアップ更新失敗（CSVとは別）"
+    MsgBox "バックアップ更新失敗。直前のCSV保存結果とは別です: " & reason, vbExclamation
 End Sub

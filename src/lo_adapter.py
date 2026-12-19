@@ -162,6 +162,123 @@ def write(i):
         os.replace(tmp,p)
     finally:
         if os.path.exists(tmp): os.remove(tmp)
+    backup_now()
+
+
+# Emergency export: only persisted, validated CSVs; never copy the live UI.
+def persisted_rows():
+    rows=[read_rows(i) for i in range(4)]
+    ids={str(positive(r[0])) for r in rows[0]}
+    for i,r in enumerate(rows):validate(i,r,ids if i==3 else None)
+    return rows
+
+def month_end(day):
+    import calendar
+    y,m=day.year+(day.month==12),day.month%12+1
+    return date(y,m,min(day.day,calendar.monthrange(y,m)[1]))
+
+def emergency_tables(rows, now):
+    today=now.date(); start=date_serial(today); end=date_serial(month_end(today))
+    people={r[0]:r for r in rows[0]}
+    visits=sorted(rows[3],key=lambda r:(r[3],r[4],r[0]))
+    last={}
+    for r in visits:
+        if r[9]=="実施済み" and r[3]<=start:last[r[1]]=max(last.get(r[1],0),r[3])
+    stamp="出力日時: "+now.strftime("%Y-%m-%d %H:%M:%S")
+    days={}
+    future=[]
+    for r in visits:
+        if r[9] not in ("予約済み","実施済み") or r[3]<start:continue
+        name=people[r[1]][1]
+        if r[9]=="予約済み" or r[3]<end:
+            future.append((r[0],r[3],r[4],r[5],name,r[6],r[7],r[8],r[9]))
+        if r[3]<end:
+            days.setdefault(int(r[3]),[]).append(f"{fmt_time(r[4])}–{fmt_time(r[5])} {name} / {r[6]}"+("（済）" if r[9]=="実施済み" else ""))
+    cal=[("面会予約カレンダー",), (stamp,), ("期間: "+today.isoformat()+" ～ "+(month_end(today)-timedelta(days=1)).isoformat(),), ("月","火","水","木","金","土","日")]
+    monday=start-today.weekday()
+    for week in range(6):
+        dates=[monday+week*7+j for j in range(7)]
+        if dates[0]>=end:break
+        cal.append(tuple((EPOCH+timedelta(days=d)).isoformat() if start<=d<end else "" for d in dates))
+        count=max(1,max((len(days.get(d,())) for d in dates),default=0))
+        for i in range(count):cal.append(tuple(days[d][i] if i<len(days.get(d,())) else "" for d in dates))
+        cal.append(("",)*7)
+    return [
+        ("月間カレンダー",cal,[4300]*7),
+        ("全予約一覧",[("全未来予約・期間内実施済み",),(stamp,),("予約ID","日付","開始","終了","氏名","所属","続柄","人数","状態")]+future,[2300,3300,2000,2000,4300,2600,2600,1600,2600]),
+        ("入居者一覧",[("入居者一覧",),(stamp,),("ID","氏名","所属","状態","最終面会日")]+[(r[0],r[1],r[3],r[4],last.get(r[0],"")) for r in rows[0]],[1800,4300,2600,2600,3300]),
+        ("緊急時の操作手順",[("緊急時の操作手順",),(stamp,),("これは閲覧用の記録です。正本は db 内のCSVです。",),("出力日時を確認。古い場合は最新のCSVと照合してください。",),("新規・変更は仮受付とし、受付日時・氏名・希望日時・連絡先を別紙に記録。",),("実績・取消も別紙に記録し、復旧後に正式DBへ照合・反映。",),("このファイルの編集内容はDBに反映されません。",)],[21000])
+    ]
+
+def property_value(name,value):
+    p=uno.createUnoStruct("com.sun.star.beans.PropertyValue");p.Name=name;p.Value=value;return p
+
+def export_emergency(rows, target, now):
+    desktop=XSCRIPTCONTEXT.getDesktop()
+    out=desktop.loadComponentFromURL("private:factory/scalc","_blank",0,(property_value("Hidden",True),))
+    if out is None:raise RuntimeError("バックアップ用ワークブックを開けません")
+    try:
+        tables=emergency_tables(rows,now)
+        for n,(name,values,widths) in enumerate(tables):
+            if n==0:s=out.Sheets.getByIndex(0);s.Name=name
+            else:
+                out.Sheets.insertNewByName(name,n);s=out.Sheets.getByName(name)
+            width=len(widths)
+            data=tuple(tuple(r)+("",)*(width-len(r)) for r in values)
+            area=s.getCellRangeByPosition(0,0,width-1,len(data)-1)
+            area.setDataArray(data);area.CharHeight=11
+            for j,w in enumerate(widths):s.Columns.getByIndex(j).Width=w
+            s.getCellRangeByPosition(0,0,width-1,0).CharWeight=150
+            header=3 if n==0 else 2
+            if n<3:
+                h=s.getCellRangeByPosition(0,header,width-1,header)
+                h.CellBackColor=0x254A59;h.CharColor=0xFFFFFF;h.CharWeight=150
+            if n==0:
+                area.IsTextWrapped=True
+                s.Rows.getByIndex(0).Height=700
+                for i in range(4,len(data)):s.Rows.getByIndex(i).Height=950
+            formats=out.NumberFormats
+            for col,formatstr in ([(1,"YYYY-MM-DD"),(2,"HH:MM"),(3,"HH:MM")] if n==1 else [(4,"YYYY-MM-DD")] if n==2 else []):
+                locale=uno.createUnoStruct("com.sun.star.lang.Locale")
+                key=formats.queryKey(formatstr,locale,True)
+                if key<0:key=formats.addNew(formatstr,locale)
+                if len(data)>3:s.getCellRangeByPosition(col,3,col,len(data)-1).NumberFormat=key
+            s.setPrintAreas((area.getRangeAddress(),))
+        out.storeAsURL(uno.systemPathToFileUrl(str(target)),(property_value("FilterName","Calc MS Excel 2007 XML"),property_value("Overwrite",True)))
+    finally:out.close(True)
+
+def backup_now():
+    if doc().isReadonly() or cell(0,"B3").String!="READY":return
+    try:
+        rows=persisted_rows();now=datetime.now()
+        root=db_path(0).parent.parent/"backup";root.mkdir(exist_ok=True)
+        daily=root/"daily"/now.strftime("%Y%m%d_%H%M%S_%f")
+        daily.mkdir(parents=True)
+        for i in range(4):shutil.copy2(db_path(i),daily/db_path(i).name)
+        fd,tmp=tempfile.mkstemp(prefix=".calendar-",suffix=".xlsx",dir=root);os.close(fd)
+        try:
+            export_emergency(rows,Path(tmp),now)
+            import zipfile
+            with zipfile.ZipFile(tmp) as z:
+                if z.testzip() or "xl/workbook.xml" not in z.namelist():raise ValueError("XLSX検証失敗")
+            shutil.copy2(tmp,daily/"面会予定.xlsx")
+            os.replace(tmp,root/"面会予定_最新.xlsx")
+        finally:
+            if os.path.exists(tmp):os.remove(tmp)
+        # Retain the latest successful snapshot for each of the last 30 days.
+        seen=set()
+        for p in sorted((root/"daily").iterdir(),reverse=True):
+            if not p.is_dir() or not p.name[:8].isdigit() or not (p/"面会予定.xlsx").is_file():continue
+            day=p.name[:8]
+            if day in seen or len(seen)>=30:shutil.rmtree(p)
+            else:seen.add(day)
+        cell(7,"B24").String="バックアップ更新: "+now.strftime("%m/%d %H:%M")
+    except Exception as exc:
+        cell(7,"B24").String="バックアップ更新失敗（CSVとは別）"
+        notify("バックアップ更新失敗。直前のCSV保存結果とは別です: "+str(exc),True)
+
+def close_app(*args):
+    backup_now()
 
 def ensure_saved():
     for i in range(4):
@@ -278,6 +395,7 @@ def load_core():
         calc()
         refresh_name_list()
         refresh_next()
+        backup_now()
     except Exception:
         cell(0,"B3").String="ERROR"
         raise
@@ -478,4 +596,4 @@ def month_view(*args):
     except Exception as exc:
         notify("印刷範囲の更新に失敗しました。印刷範囲を確認してください: "+str(exc),True)
 
-g_exportedScripts=(open_app,guide,calendar_all,home_changed,next_available,load_all,save_current,add_current,register_visit,update_visit,home,people,schedule,policy,reservations,calendar_view,month_view)
+g_exportedScripts=(close_app,open_app,guide,calendar_all,home_changed,next_available,load_all,save_current,add_current,register_visit,update_visit,home,people,schedule,policy,reservations,calendar_view,month_view)
