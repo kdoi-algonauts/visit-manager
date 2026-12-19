@@ -588,6 +588,10 @@ End Sub
 Public Sub CalendarNext()
     ShiftCalendar 1
 End Sub
+Public Sub CalendarMonth()
+    W(6).Range("B3").Value2 = CDbl(DateSerial(Year(Date), Month(Date), 1))
+    CalendarChanged
+End Sub
 Public Sub CalendarToday()
     ShiftCalendar 0
 End Sub
@@ -1033,6 +1037,7 @@ Failed:
 End Sub
 
 Public Sub ShowToday()
+    Dim visitors As Long, arrived As Long, missing As Long, absent As Long
     Dim sh As Worksheet, r As Long, dest As Long, x As Variant, a As Variant, hit As Variant
     Dim pending As String, done As String, j As Long, state As String, overdue As Long, current As Long, showPast As Boolean
     On Error GoTo Failed
@@ -1057,8 +1062,15 @@ Public Sub ShowToday()
                 If x(r, 10) = "来訪なし" Then done = "—"
                 a = Array(x(r, 1), x(r, 4), x(r, 5), x(r, 6), W(2).Cells(hit + 7, 2).Value2, x(r, 7), x(r, 8), x(r, 9), state, pending, done)
                 For j = 0 To 10: sh.Cells(dest, j + 1).Value2 = a(j): Next
-                If state = "実績未確定" Then overdue = overdue + 1
-                If x(r, 4) = CDbl(Date) Then current = current + 1
+                If showPast Then
+                    If state = "実績未確定" Then overdue = overdue + 1
+                Else
+                    current = current + 1
+                    visitors = visitors + CLng(x(r, 9))
+                    If state = "実績未確定" Then missing = missing + 1
+                    If state = "実施済み" Then arrived = arrived + 1
+                    If state = "来訪なし" Then absent = absent + 1
+                End If
                 dest = dest + 1
             End If
         End If
@@ -1069,7 +1081,8 @@ Public Sub ShowToday()
         If state = "実績未確定" Then sh.Range(sh.Cells(r, 2), sh.Cells(r, 9)).Font.Color = RGB(176, 90, 19)
         If state = "実施済み" Or state = "来訪なし" Then sh.Range(sh.Cells(r, 2), sh.Cells(r, 9)).Font.Color = RGB(128, 128, 128)
     Next
-    sh.Range("A4").Value2 = "本日 " & current & " 件 / 実績未確定 " & overdue & " 件"
+    sh.Range("A4").Value2 = "本日 " & current & "組 / 予定 " & visitors & "名　来訪済 " & arrived & "組　未到着 " & (current - arrived - missing - absent) & "組　要確認 " & missing & "組　来訪なし " & absent & "組"
+    sh.Range("A6").Value2 = "前日以前の未確定 " & overdue & "組（一覧の先頭）"
     sh.Activate
     Exit Sub
 Failed:

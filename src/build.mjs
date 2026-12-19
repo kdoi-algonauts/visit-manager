@@ -205,7 +205,7 @@ const U=a=>"'氏名検索'!$"+a;
 const validCalendar='OR('+U('B$3')+'="READY",'+U('B$3')+'="DEMO")';
 setup(cal,[29,29,29,29,29,29,29],54);
 heading(cal,'面会予定（1か月）');
-for(const [a,t] of [['C1','前月'],['D1','今日に戻る'],['E1','翌月']]){cell(cal,a,t);input(cal,a);}
+for(const [a,t] of [['C1','前月'],['D1','今日に戻る'],['E1','翌月'],['F1','今月']]){cell(cal,a,t);input(cal,a);}
 cell(cal,'A3','開始日（入力）');f(cal,'B3','=TODAY()');input(cal,'B3');cell(cal,'C3','～');f(cal,'D3','='+U('U$5')+'-1');
 cal.getRange('B3').setNumberFormat('yyyy-mm-dd');cal.getRange('D3').setNumberFormat('yyyy-mm-dd');
 cell(cal,'E3','予定・実施件数');f(cal,'F3','=IF('+validCalendar+',COUNTIF('+V('N')+',">0"),"")');cell(cal,'G3','氏名検索へ');
@@ -312,7 +312,7 @@ label('A6','既存予約');
 out('B6:D6','=IF('+e('L6')+'="","",IF('+e('B7')+'=0,"今後の予約なし",TEXT('+e('G17')+',"m/d")&" "&TEXT('+e('H17')+',"hh:mm")&"～"&TEXT('+e('I17')+',"hh:mm")&IF('+e('B7')+'>1," 他 "&('+e('B7')+'-1)&" 件","")))');
 link('E6:F6','対象者の予定');
 label('A7','受付判定');
-out('B7:F7','=IF(V5=0,"",IF(V7=1,IF(V8=1,"新規予約受付可能（看取り）","新規予約受付可能"),IF('+e('L7')+'="未来予約あり","新規予約不可：既存予約の取消後に再判定",IF('+e('L7')+'="対象者状態で不可","新規予約不可："&'+e('H6')+','+e('L7')+'))))');
+out('B7:F7','=IF(V5=0,"",IF(V7=1,IF(V8=1,"新規予約受付可能（看取り）","新規予約受付可能"),IF('+e('L7')+'="未来予約あり","予約上限です。日時変更は予約を選び「変更」を押してください",IF('+e('L7')+'="対象者状態で不可","新規予約不可："&'+e('H6')+','+e('L7')+'))))');
 guide.getRange('B7:F7').conditionalFormats.addCustom('=$V$7=1',{fill:'#D9F0DC',font:{bold:true,color:'#17602B'}});
 guide.getRange('B7:F7').conditionalFormats.addCustom('=AND($V$5=1,$V$7=0)',{fill:'#FCE9E7',font:{bold:true,color:'#A12820'}});
 guide.getRange('A7:F7').format.rowHeight=30;

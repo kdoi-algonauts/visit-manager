@@ -73,6 +73,7 @@ try {
     $reservations.Range('B4:C4').ClearContents()
     Add-Button $reservations 'D4' '戻る' 'ShowHome'
     Add-Button $cal 'C1' '前月' 'CalendarPrevious'
+    Add-Button $cal 'F1' '今月' 'CalendarMonth'
     Add-Button $cal 'D1' '今日に戻る' 'CalendarToday'
     Add-Button $cal 'E1' '翌月' 'CalendarNext'
     Add-Button $cal 'G3' '氏名検索へ' 'ShowHome'
@@ -100,7 +101,7 @@ try {
     Add-Button $today "A3:B3" "受付へ" "ShowGuide"
     $today.Range("J:K").ColumnWidth = 8
     Add-Button $today "C3:D3" "未に戻す" "TodayPending"
-    Add-Button $today "E3:F3" "済" "TodayCompleted"
+    Add-Button $today "E3:F3" "来訪を確認" "TodayCompleted"
     Add-Button $today "G3:I3" "来訪なし" "TodayNoShow"
     Add-Button $guide "A1:B1" "本日の予定" "ShowToday"
     $guide.Range("C1:F1").Merge()

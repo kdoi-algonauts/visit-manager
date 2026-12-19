@@ -784,6 +784,10 @@ def calendar_next(*args):
     set_calendar_start(calendar_shift(EPOCH+timedelta(days=int(cell(5,"B3").Value)),1))
 
 @action
+def calendar_month(*args):
+    set_calendar_start(date.today().replace(day=1))
+
+@action
 def calendar_today(*args):
     set_calendar_start(date.today())
 
@@ -826,6 +830,15 @@ def daily_rows(rows, now, touched=()):
                    for r in rows[3] if (r[3]==today and r[9] in ("予約済み","実施済み","来訪なし"))
                    or (r[3]<today and (r[9]=="予約済み" or (r[0] in touched and r[9] in ("実施済み","来訪なし"))))],key=lambda r:(r[1],r[2],r[0]))
 
+def daily_summary(data,current):
+    today=[r for r in data if r[1]==current]
+    previous=sum(r[1]<current and r[8]=="実績未確定" for r in data)
+    states=[r[8] for r in today]
+    summary=f"本日 {len(today)}組 / 予定 {sum(int(r[7]) for r in today)}名"
+    for state,label in [("実施済み","来訪済"),("予約済み","未到着"),("実績未確定","要確認"),("来訪なし","来訪なし")]:
+        summary+=f"　{label} {states.count(state)}組"
+    return summary,f"前日以前の未確定 {previous}組（一覧の先頭）"
+
 def render_today():
     if cell(0,"B3").String!="READY":raise ValueError("DBを読み込んでください。")
     s=sheet(8)
@@ -838,8 +851,9 @@ def render_today():
             if r[8] in ("実施済み","実績未確定","来訪なし"):
                 s.getCellRangeByPosition(1,i,8,i).CharColor=0xB05A13 if r[8]=="実績未確定" else 0x808080
     current=date_serial(date.today())
-    overdue=sum(r[8]=="実績未確定" for r in data)
-    s.getCellRangeByName("A4").String=f"本日 {sum(r[1]==current for r in data)} 件 / 実績未確定 {overdue} 件"
+    summary, pending = daily_summary(data,current)
+    s.getCellRangeByName("A4").String=summary
+    s.getCellRangeByName("A6").String=pending
     doc().CurrentController.setActiveSheet(s)
 
 @action
@@ -924,4 +938,4 @@ def start_change(*args):
 @action
 def manual_backup(*args):backup_now()
 
-g_exportedScripts=(refresh_calendar_notes,manual_backup,start_change,today_view,today_completed,today_pending,today_no_show,today_double_click,close_app,open_app,guide,calendar_all,home_changed,calendar_previous,calendar_next,calendar_today,calendar_changed,load_all,save_current,add_current,register_visit,update_visit,home,people,schedule,policy,reservations,calendar_view,month_view)
+g_exportedScripts=(refresh_calendar_notes,manual_backup,start_change,today_view,today_completed,today_pending,today_no_show,today_double_click,close_app,open_app,guide,calendar_all,home_changed,calendar_previous,calendar_next,calendar_month,calendar_today,calendar_changed,load_all,save_current,add_current,register_visit,update_visit,home,people,schedule,policy,reservations,calendar_view,month_view)

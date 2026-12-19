@@ -102,7 +102,7 @@ def configure(d):
         today.getCellRangeByName(addr).NumberFormat=key
     button(8,"A3:B3","受付へ","guide")
     button(8,"C3:D3","未に戻す","today_pending")
-    button(8,"E3:F3","済","today_completed")
+    button(8,"E3:F3","来訪を確認","today_completed")
     button(8,"G3:I3","来訪なし","today_no_show")
     button(7,"A1:B1","本日の予定","today_view")
     sh[7].getCellRangeByName("C1:F1").merge(True)
@@ -113,7 +113,7 @@ def configure(d):
     button(3,"C4","DB保存","save_current");button(3,"D4","戻る","home")
     sh[4].getCellRangeByName("B4:C4").clearContents(23)
     button(4,"D4","戻る","home")
-    button(5,"C1","前月","calendar_previous");button(5,"D1","今日に戻る","calendar_today");button(5,"E1","翌月","calendar_next");button(5,"G3","氏名検索へ","home");button(5,"G4","全件一覧","month_view");button(6,"H3","カレンダーへ","calendar_view")
+    button(5,"F1","今月","calendar_month");button(5,"C1","前月","calendar_previous");button(5,"D1","今日に戻る","calendar_today");button(5,"E1","翌月","calendar_next");button(5,"G3","氏名検索へ","home");button(5,"G4","全件一覧","month_view");button(6,"H3","カレンダーへ","calendar_view")
     for i in range(1,7):button(i,"A1:B1","受付へ","guide")
     for a,l,f in [("A3","全員の月間予定","calendar_all"),("B3","入居者管理","people"),("C3","日時管理","schedule"),("D3","制約設定","policy"),("E3","予約一覧","reservations"),("F3","DB再読込","load_all"),("E6:F6","対象者の予定","calendar_view"),("B23:F23","予約登録","register_visit"),("B11:F11","状態更新","update_visit")]:button(7,a,l,f)
     sh[1].Columns.getByIndex(5).IsVisible=False
