@@ -17,9 +17,9 @@ class NavigationTests(unittest.TestCase):
     def test_guide_opens_before_database_load(self):
         calls=[]
         with patch.object(a,'guide',side_effect=lambda: calls.append('guide')), \
-             patch.object(a,'load_core',side_effect=lambda: calls.append('load')):
+             patch.object(a,'load_core',side_effect=lambda: calls.append('load')), patch.object(a,'render_today',side_effect=lambda: calls.append('today')):
             a.open_app.__wrapped__()
-        self.assertEqual(calls,['guide','load'])
+        self.assertEqual(calls,['guide','load','today'])
 
     def test_all_residents_calendar_clears_selection(self):
         cells={name:Mock(String='selected') for name in ('B4','L4','M4','N4','O4','B9','B16','B17','B18','B20','B21','B3')}

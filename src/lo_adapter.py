@@ -20,11 +20,12 @@ HEADERS = (
     ('id', 'name', 'name_romaji', 'affiliation', 'status'),
     ('id', 'date', 'day_of_week', 'start_time', 'end_time', 'affiliation', 'rule_type', 'capacity', 'description'),
     ('key', 'value', 'description'),
-    ('id', 'resident_id', 'name', 'date', 'start_time', 'end_time', 'affiliation_at_booking', 'relationship', 'visitors_count', 'status'),
+    ('id', 'resident_id', 'name', 'date', 'start_time', 'end_time', 'affiliation_at_booking', 'relationship', 'visitors_count', 'status', 'changed_from_id', 'confirmed_at'),
 )
 LIMITS = (500, 200, 13, 3000)
-RESIDENT = {"alive":"通常","end_of_life":"看取り","hospitalized":"入院中","discharged":"退所済み","deceased":"死亡"}
-VISIT = {"booked":"予約済み","completed":"実施済み","cancelled":"取消","no_show":"来訪なし"}
+RESIDENT = {'alive': '通常', 'end_of_life': '看取り', 'hospitalized': '入院中', 'discharged': '退所済み', 'deceased': '死亡'}
+VISIT = {'booked': '予約済み', 'completed': '実施済み', 'cancelled': '取消', 'no_show': '来訪なし'}
+RECEPTION = {'VisitDateCell': 'B15', 'SlotCell': 'B16', 'StartCell': 'B17', 'EndCell': 'B18', 'RelationCell': 'B20', 'VisitorsCell': 'B21', 'BookingCell': 'B9', 'ActionCell': 'B10', 'ChangeIdCell': 'X4'}
 EPOCH = date(1899,12,30)
 AFF = ("従来","ユニット")
 
@@ -38,7 +39,7 @@ def cell(n, a):
     return sheet(n).getCellRangeByName(a)
 
 def input_cell(a):
-    return cell(7, {"B10":"B15", "SLOT":"B16", "D10":"B17", "F10":"B18", "H10":"B20", "J10":"B21", "B13":"B9", "D13":"B10"}.get(a,a))
+    return cell(7, {"B10":RECEPTION["VisitDateCell"], "SLOT":RECEPTION["SlotCell"], "D10":RECEPTION["StartCell"], "F10":RECEPTION["EndCell"], "H10":RECEPTION["RelationCell"], "J10":RECEPTION["VisitorsCell"], "B13":RECEPTION["BookingCell"], "D13":RECEPTION["ActionCell"]}.get(a,a))
 
 def db_path(i):
     url = doc().URL
@@ -74,7 +75,7 @@ def decode(i,j,s):
         h,m=map(int,s.split(":"))
         if not 0<=h<=24 or not 0<=m<60 or (h==24 and m!=0): raise ValueError("時刻形式")
         return (h*60+m)/1440
-    if (i!=2 and j==0) or (i,j) in ((1,7),(3,1),(3,8)): return positive(s)
+    if (i!=2 and j==0) or (i,j) in ((1,7),(3,1),(3,8),(3,10)): return positive(s)
     if (i,j)==(0,4): return RESIDENT[s]
     if (i,j)==(3,9): return VISIT[s]
     if i==2 and j==1 and s.isdigit(): return int(s)
@@ -90,7 +91,7 @@ def encode(i,j,v):
         x=float(v)*1440; m=round(x)
         if abs(x-m)>0.000001 or not 0<=m<=1440: raise ValueError("時刻入力")
         return f"{m//60:02d}:{m%60:02d}"
-    if (i!=2 and j==0) or (i,j) in ((1,7),(3,1),(3,8)): return str(positive(v))
+    if (i!=2 and j==0) or (i,j) in ((1,7),(3,1),(3,8),(3,10)): return str(positive(v))
     if (i,j)==(0,4): return {v:k for k,v in RESIDENT.items()}[v]
     if (i,j)==(3,9): return {v:k for k,v in VISIT.items()}[v]
     if i==2 and j==1 and isinstance(v,(int,float)): return str(int(v)) if v==int(v) else str(v)
@@ -378,7 +379,7 @@ def refresh_ui():
         if model is None or model.Name not in UI_BUTTONS:continue
         flag,addr=UI_BUTTONS[model.Name];shown=flags[flag]
         rng=s.getCellRangeByName(addr)
-        if model.Name=="register_visit":model.Label="変更を確定" if cell(7,"X4").Value else "予約を確定"
+        if model.Name=="register_visit":model.Label="変更を確定" if cell(7,RECEPTION["ChangeIdCell"]).Value else "予約を確定"
         model.Enabled=shown
         try:
             props=shape.getPropertySetInfo()
@@ -472,6 +473,7 @@ def load_core():
 def open_app(*args):
     guide()
     load_core()
+    render_today()
 
 @action
 def load_all(*args):
@@ -511,7 +513,7 @@ def register_visit(*args):
     guard();ensure_saved();calc();guard_selection()
     if cell(0,"B11").String not in ("可能","可能（看取り）"): raise ValueError("予約不可: "+cell(0,"B11").String)
     rows=raw_rows(3)
-    change_id=int(cell(7,"X4").Value)
+    change_id=int(cell(7,RECEPTION["ChangeIdCell"]).Value)
     if change_id:
         old=next((r for r in rows if r[0]==change_id and r[1]==cell(0,"L6").Value and r[9]=="予約済み"),None)
         if old is None or old[3]<date_serial(date.today()):raise ValueError("変更元予約が無効です。")
@@ -520,12 +522,12 @@ def register_visit(*args):
     if relation not in tuple(r[0] for r in cell(0,"T40:T51").getDataArray()): raise ValueError("続柄をリストから選択してください。")
     row=(max((positive(r[0]) for r in rows),default=0)+1,positive(cell(0,"L6").Value),text(cell(0,"D6").String),
          cell(0,"B10").Value,cell(0,"D10").Value,cell(0,"F10").Value,cell(0,"F6").String,
-         relation,positive(cell(0,"J10").Value),"予約済み")
+         relation,positive(cell(0,"J10").Value),"予約済み",change_id or "","")
     before=cell(7,"C25").String if change_id else "新規予約"
     if not confirm(f"{before}\n{row[2]} {(EPOCH+timedelta(days=row[3])):%Y/%m/%d} {fmt_time(row[4])}～{fmt_time(row[5])} {relation} {row[8]}名\n確定しますか？"):return
-    updated=[r[:9]+("取消",) if change_id and r[0]==change_id else r for r in rows]+[row]
+    updated=[r[:9]+("取消",)+r[10:] if change_id and r[0]==change_id else r for r in rows]+[row]
     commit_visit_rows(rows,updated)
-    clear_change();clear_draft();refresh_next();notify("予約変更完了" if change_id else "予約登録完了")
+    clear_change();input_cell("B13").String="";clear_draft();refresh_next();notify("予約変更完了" if change_id else "予約登録完了")
 
 def commit_visit_rows(previous, updated):
     """One transaction boundary for every reservation command."""
@@ -558,7 +560,9 @@ def change_visit_status(rid,target,resident=None,correction=False):
         if not status_transition(r,target,datetime.now(),correction):return False
         if not (correction and r[9]=="予約済み" and target=="実施済み"):
             if not confirm(f"{r[2]} / {(EPOCH+timedelta(days=r[3])).isoformat()} {fmt_time(r[4])} を {target} に変更しますか？"):return False
-        updated=list(rows);updated[pos]=r[:9]+(target,)
+        stamp=datetime.now().isoformat(timespec="seconds") if target in ("実施済み","来訪なし") else ""
+        updated=list(rows)
+        updated[pos]=r[:9]+(target,r[10],stamp)
         commit_visit_rows(rows,updated)
         return True
     raise ValueError("予約ID不明")
@@ -566,6 +570,7 @@ def change_visit_status(rid,target,resident=None,correction=False):
 @action
 def update_visit(*args):
     guard();ensure_saved();calc();guard_selection()
+    if cell(7,RECEPTION["ChangeIdCell"]).Value:raise ValueError("変更を中止してから状態を更新してください。")
     rid=positive(cell(0,"B13").Value);resident=positive(cell(0,"L6").Value);target=cell(0,"D13").String
     if not change_visit_status(rid,target,resident):return
     clear_change();input_cell("B13").String="";input_cell("D13").String="取消";clear_draft();refresh_next();notify("予約状態更新完了")
@@ -644,7 +649,7 @@ def _name_changed(*args):
 def _input_changed(*args):
     if enforce_minimum_date(True):return
     if input_cell("B10").Value!=cell(7,"V12").Value:
-        if cell(7,"X4").Value:
+        if cell(7,RECEPTION["ChangeIdCell"]).Value:
             for key in ("SLOT","D10","F10"):input_cell(key).String=""
         else:clear_draft()
 
@@ -926,18 +931,18 @@ def change_warnings(index, proposed, people, visits):
     return ["制約変更は既存予約を自動取消しません。"] if future else []
 
 def clear_change():
-    cell(7,"X4").Value=0
+    cell(7,RECEPTION["ChangeIdCell"]).Value=0
     cell(7,"C25").String=""
 
 @action
 def start_change(*args):
     guard();ensure_saved();guard_selection()
-    if cell(7,"X4").Value:
+    if cell(7,RECEPTION["ChangeIdCell"]).Value:
         clear_change();clear_draft();refresh_next();return
     rid=positive(cell(0,"B13").Value)
     old=next((r for r in raw_rows(3) if r[0]==rid and r[1]==cell(0,"L6").Value and r[9]=="予約済み" and r[3]>=date_serial(date.today())),None)
     if old is None:raise ValueError("変更する未来予約を選択してください。")
-    cell(7,"X4").Value=rid
+    cell(7,RECEPTION["ChangeIdCell"]).Value=rid
     cell(7,"C25").String=f"変更前 {(EPOCH+timedelta(days=old[3])):%m/%d} {fmt_time(old[4])}～{fmt_time(old[5])} {old[7]} {int(old[8])}名"
     clear_draft()
     input_cell("B10").Value=old[3]
