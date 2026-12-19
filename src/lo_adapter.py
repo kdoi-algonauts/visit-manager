@@ -16,7 +16,7 @@ import uno
 SHEET_NAMES = ("氏名検索","入居者管理","日時管理","制約設定","予約管理","月間カレンダー","月間予約一覧","受付")
 NAMES = ("resident_master", "visit_schedule", "visit_policy", "visit_reservations")
 HEADERS = (
-    ("id","name","affiliation","status"),
+    ("id","name","affiliation","status","name_romaji"),
     ("id","date","day_of_week","start_time","end_time","affiliation","rule_type","capacity","description"),
     ("key","value","description"),
     ("id","resident_id","date","start_time","end_time","affiliation_at_booking","relationship","visitors_count","status"),
@@ -104,6 +104,11 @@ def raw_rows(i):
 def read_rows(i):
     with db_path(i).open(encoding="utf-8-sig",newline="") as f:
         rows=list(csv.reader(f))
+    # Legacy four-column resident CSV: read without changing the file;
+    # a normal, explicit DB save will write the new header and a backup.
+    if i==0 and rows and tuple(rows[0])==HEADERS[0][:-1]:
+        if any(len(r)!=4 for r in rows[1:]):raise ValueError("CSV列数不一致")
+        rows=[list(HEADERS[0])]+[r+[""] for r in rows[1:]]
     if not rows or tuple(rows[0])!=HEADERS[i]: raise ValueError("CSVヘッダー不一致: "+NAMES[i])
     if len(rows)-1>LIMITS[i]: raise ValueError("行数上限超過")
     if any(len(r)!=len(HEADERS[i]) for r in rows[1:]): raise ValueError("CSV列数不一致")

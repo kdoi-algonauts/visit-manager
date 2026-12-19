@@ -3,7 +3,8 @@
     "id",
     "name",
     "affiliation",
-    "status"
+    "status",
+    "name_romaji"
   ],
   "visit_schedule": [
     "id",

@@ -29,11 +29,11 @@ try {
             $target.Range($formula.Name).Formula = $formula.Value
         }
     }
-    $people.Range('E8:E507').FillDown()
+    $people.Range('F8:F507').FillDown()
     $schedule.Range('J8:K207').FillDown()
     $reservations.Range('J8:P3007').FillDown()
     $month.Range('A8:J3007').FillDown()
-    $people.Range('A8:D507').ClearContents()
+    $people.Range('A8:E507').ClearContents()
     $schedule.Range('A8:I207').ClearContents()
     $policy.Range('A8:C20').ClearContents()
     $reservations.Range('A8:I3007').ClearContents()
@@ -68,6 +68,7 @@ try {
         @('B23:F23','予約登録','RegisterVisit'), @('B11:F11','状態更新','UpdateVisitStatus'))) {
         Add-Button $guide $entry[0] $entry[1] $entry[2]
     }
+    $people.Range('F:F').EntireColumn.Hidden = $true
     $guide.Range('G:W').EntireColumn.Hidden = $true
     $reservations.Range('J:P').EntireColumn.Hidden = $true
     $cal.Range('H:N').EntireColumn.Hidden = $true
@@ -77,7 +78,7 @@ try {
         $month.PageSetup.PrintArea = '$A$1:$H$7'; $month.PageSetup.Orientation = 2; $month.PageSetup.Zoom = $false; $month.PageSetup.FitToPagesWide = 1; $month.PageSetup.FitToPagesTall = $false; $month.PageSetup.PrintTitleRows = '$7:$7'
     } catch { Write-Warning 'Check printer / page setup manually.' }
     $guide.Range('B4:F4,B9:F9,B10:F10,B15:F18,B20:F21').Locked = $false
-    $people.Range('B8:D507').Locked = $false
+    $people.Range('B8:E507').Locked = $false
     $schedule.Range('B8:I207').Locked = $false
     $policy.Range('B8:C20').Locked = $false
     $home.Range('L:U').EntireColumn.Hidden = $true

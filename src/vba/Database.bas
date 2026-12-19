@@ -21,13 +21,13 @@ Private Function DbName(ByVal n As Long) As String
     DbName = Choose(n - 1, "resident_master.csv", "visit_schedule.csv", "visit_policy.csv", "visit_reservations.csv")
 End Function
 Private Function Header(ByVal n As Long) As String
-    Header = Choose(n - 1, "id,name,affiliation,status", "id,date,day_of_week,start_time,end_time,affiliation,rule_type,capacity,description", "key,value,description", "id,resident_id,date,start_time,end_time,affiliation_at_booking,relationship,visitors_count,status")
+    Header = Choose(n - 1, "id,name,affiliation,status,name_romaji", "id,date,day_of_week,start_time,end_time,affiliation,rule_type,capacity,description", "key,value,description", "id,resident_id,date,start_time,end_time,affiliation_at_booking,relationship,visitors_count,status")
 End Function
 Private Function LastRow(ByVal n As Long) As Long
     LastRow = Choose(n - 1, 507, 207, 20, 3007)
 End Function
 Private Function NCols(ByVal n As Long) As Long
-    NCols = Choose(n - 1, 4, 9, 3, 9)
+    NCols = Choose(n - 1, 5, 9, 3, 9)
 End Function
 Private Function DbPath(ByVal n As Long) As String
     If Len(ThisWorkbook.Path) = 0 Or InStr(ThisWorkbook.Path, "://") > 0 Then Err.Raise 5, , "Local/shared folder required."
@@ -257,16 +257,21 @@ Finish:
     W(4).Protect UserInterfaceOnly:=True
 End Sub
 Private Sub ReadDb(ByVal n As Long)
-    Dim lines As Variant, f As Variant, x() As Variant, i As Long, c As Long, r As Long
+    Dim lines As Variant, f As Variant, x() As Variant, i As Long, c As Long, r As Long, cols As Long
     lines = Split(Replace(ReadText(DbPath(n)), vbCrLf, vbLf), vbLf)
-    If lines(0) <> Header(n) Then Err.Raise 5, , "Header mismatch: " & DbName(n)
+    cols = NCols(n)
+    If n = 2 And lines(0) = "id,name,affiliation,status" Then
+        cols = 4
+    ElseIf lines(0) <> Header(n) Then
+        Err.Raise 5, , "Header mismatch: " & DbName(n)
+    End If
     ReDim x(1 To LastRow(n) - 7, 1 To NCols(n))
     For i = 1 To UBound(lines)
         If lines(i) = "" And i = UBound(lines) Then Exit For
-        f = ParseLine(CStr(lines(i)), NCols(n))
+        f = ParseLine(CStr(lines(i)), cols)
         r = r + 1
         If r > UBound(x, 1) Then Err.Raise 5, , "Row limit exceeded."
-        For c = 1 To NCols(n)
+        For c = 1 To cols
             x(r, c) = Decode(n, c, f(c))
         Next
     Next
