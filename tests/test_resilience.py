@@ -29,7 +29,7 @@ class ResilienceTests(unittest.TestCase):
     def test_november_and_today_demonstration(self):
         november=[r for r in self.rows[3] if a.date_serial(date(2026,11,1))<=r[3]<a.date_serial(date(2026,12,1))]
         self.assertEqual(len(november),24)
-        self.assertTrue(all(r[-1]=="実施済み" for r in november))
+        self.assertTrue(all(r[9]=="実施済み" for r in november))
         daily=a.daily_rows(self.rows,self.now)
         self.assertEqual(len(daily),6)
         self.assertEqual(sum(r[8]=="実施済み" for r in daily),2)
@@ -75,7 +75,7 @@ class ResilienceTests(unittest.TestCase):
                 a._backup_locked()
             self.assertTrue(zipfile.is_zipfile(root/"backup"/"面会予定_最新.xlsx"))
     def test_reschedule_is_single_commit_and_rolls_back_on_failure(self):
-        r=self.rows[3][2]; rid=r[0]; old=(rid,1,"山田太郎",50001,.5,.52,"従来","長男",2,"予約済み")
+        r=self.rows[3][2]; rid=r[0]; old=(rid,1,"山田太郎",50001,.5,.52,"従来","長男",2,"予約済み","","")
         rows=[old]
         values={"X4":rid,"L6":1,"B10":50002,"D10":.5,"F10":.52,"J10":2}
         strings={"B11":"可能","H10":"長男","D6":"山田太郎","F6":"従来"}
@@ -84,12 +84,13 @@ class ResilienceTests(unittest.TestCase):
             obj.getDataArray.return_value=(("長男",),)
             return obj
         for fail in (False,True):
-            with patch.object(a,"guard"),patch.object(a,"ensure_saved"),patch.object(a,"calc"),patch.object(a,"guard_selection"),patch.object(a,"raw_rows",return_value=rows),patch.object(a,"cell",side_effect=cell),patch.object(a,"put") as put,patch.object(a,"write",side_effect=RuntimeError("disk") if fail else None) as w,patch.object(a,"clear_change"),patch.object(a,"clear_draft"),patch.object(a,"refresh_next"),patch.object(a,"notify"):
+            with patch.object(a,"confirm",return_value=True),patch.object(a,"guard"),patch.object(a,"ensure_saved"),patch.object(a,"calc"),patch.object(a,"guard_selection"),patch.object(a,"raw_rows",return_value=rows),patch.object(a,"cell",side_effect=cell),patch.object(a,"put") as put,patch.object(a,"write",side_effect=RuntimeError("disk") if fail else None) as w,patch.object(a,"clear_change"),patch.object(a,"clear_draft"),patch.object(a,"refresh_next"),patch.object(a,"notify"):
                 if fail:
                     with self.assertRaises(RuntimeError):a.register_visit.__wrapped__()
                     self.assertEqual(put.call_args.args[1],rows)
                 else:
                     a.register_visit.__wrapped__()
                     saved=put.call_args.args[1]
-                    self.assertEqual(len(saved),2);self.assertEqual(saved[0][-1],"取消");self.assertEqual(saved[1][-1],"予約済み")
+                    self.assertEqual(len(saved),2);self.assertEqual(saved[0][9],"取消");self.assertEqual(saved[1][9],"予約済み")
+                    self.assertEqual(saved[1][10],rid)
                 w.assert_called_once_with(3)

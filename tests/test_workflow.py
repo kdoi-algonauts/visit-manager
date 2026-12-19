@@ -35,14 +35,14 @@ class WorkflowTests(unittest.TestCase):
         self.assertTrue(visible[8] and visible[17] and visible[18] and visible[23])
         self.assertFalse(visible[16])
     def test_cancel_requires_confirmation_and_refresh(self):
-        rows=[(5,1,"山田太郎",50000,.5,.55,"従来","長男",2,"予約済み")]
+        rows=[(5,1,"山田太郎",50000,.5,.55,"従来","長男",2,"予約済み","","")]
         inputs={"B13":Mock(String="12/22 11:00 (予約5)"),"D13":Mock(String="取消")}
-        engine={"B13":Mock(Value=5),"L6":Mock(Value=1),"D13":Mock(String="取消"),"D6":Mock(String="山田太郎")}
+        engine={"X4":Mock(Value=0),"B13":Mock(Value=5),"L6":Mock(Value=1),"D13":Mock(String="取消"),"D6":Mock(String="山田太郎")}
         for yes in (False,True):
             with patch.object(a,"guard"),patch.object(a,"ensure_saved"),patch.object(a,"calc"),patch.object(a,"guard_selection"),patch.object(a,"cell",side_effect=lambda n,k:engine[k]),patch.object(a,"input_cell",side_effect=lambda k:inputs[k]),patch.object(a,"raw_rows",return_value=rows),patch.object(a,"confirm",return_value=yes),patch.object(a,"put") as put,patch.object(a,"write") as write,patch.object(a,"clear_change"),patch.object(a,"clear_draft"),patch.object(a,"refresh_next") as refresh,patch.object(a,"notify"):
                 a.update_visit.__wrapped__()
                 if yes:
-                    self.assertEqual(put.call_args.args[1][0][-1],"取消")
+                    self.assertEqual(put.call_args.args[1][0][9],"取消")
                     write.assert_called_once_with(3)
                     refresh.assert_called_once()
                 else:

@@ -1,4 +1,24 @@
-# 面会管理 v0.17.1 — 開発プレビュー
+# 面会管理 v0.21.0 — 開発プレビュー
+
+## 氏名検索
+
+受付の氏名欄では、漢字、全角カタカナ、ローマ字を組み合わせて検索できます。例として「ヤマダ」は山田姓の候補、「ヤマダタロウ」「山田 タロウ」「ヤマダ taro」はサンプルの山田太郎に一致します。姓と名は空白で区切って逆順でも検索できます。複数候補の場合は所属・状態を確認して選択してください。
+
+入居者管理のF列「氏名カタカナ」に確認済みの読みを入力してDB保存します。姓と名の間の全角・半角スペースは任意です。空欄でも漢字・ローマ字の検索は利用できます。既存DBの移行方法は [運用手順](OPERATIONS.md) を参照してください。
+
+## 初めて使う場合と更新時の注意
+
+アプリと同じフォルダの `db/` に4つのCSVを置きます。試用時は空の専用フォルダに `sample_data/` を `db/` としてコピーします。既存DBの更新には [移行手順](OPERATIONS.md) を使用してください。旧予約CSVはそのままでは開けません。
+
+- 起動後は本日の予定で組数・予定人数・来訪済・未到着・要確認・来訪なしを確認できます。前日以前の未確定は別集計です。
+- 「受付へ」から氏名を検索します。予約日時の候補には続柄と人数も表示します。「変更 / 中止」で元の内容を引き継ぎ、日時や人数を修正できます。確定前に元予約を取り消す必要はありません。
+- 希望日の時間枠一覧は受付の27行目からです。残り組数があっても受付制約により予約できない場合があるため、判定列を確認してください。
+- 月間カレンダーは未を優先し、済を日別件数にまとめます。済の詳細は全件一覧に残ります。Excelでは予約セルを選ぶと5行目にも続柄・人数が表示されます。
+- 月間カレンダーの「今月」は当月1日から末日、「今日に戻る」は今日から1か月間を表示します。
+- 受付組数は従来どおり `visit_schedule.csv` の各 `slot` の `capacity` で管理します。サンプルは全枠1組です。
+- `schema/workflow.json` は状態コード・表示名と主要な受付セルの共通定義です。変更したら `python3 src/schema_sync.py` を実行し、画面数式と入力制約も確認してください。
+
+## 過去のリリース
 
 ## v0.17.1 デモデータ・Calc表示修正
 
@@ -69,10 +89,10 @@
 
 ## DB
 UTF-8 BOM CSV。db/は架空データの実行用コピー、sample_data/は開発テスト用。
-- resident_master.csv: id, name, name_romaji（空欄可、検索用ローマ字）, affiliation, status。statusは alive / end_of_life / hospitalized / discharged / deceased。idは不変、同姓同名はIDで区別。
+- resident_master.csv: id, name, name_romaji（空欄可、検索用ローマ字）, affiliation, status, name_katakana（全角カタカナ、空欄可）。statusは alive / end_of_life / hospitalized / discharged / deceased。idは不変、同姓同名はIDで区別。
 - visit_schedule.csv: id,date,day_of_week,start_time,end_time,affiliation,rule_type,capacity,description。日付と曜日は排他、どちらも空欄なら毎日。open=営業時間、slot=基本予約枠、closed=除外。open/closedの所属はALL可、slotは所属ごと。枠ごとの開始・終了により15/30/60分等を設定。定員はslotのみ、予約組数。
 - visit_policy.csv: key,value,description。min_gap_days=3、gap_mode=clear_days、max_future_bookings=1。clear_daysは丸3日空ける（15日実施なら19日以降）、date_differenceは日付差3日（18日以降）。
-- visit_reservations.csv: 予約ID、入居者ID、氏名（予約時の参考情報）、面会日、開始・終了、予約時所属、続柄、人数、status（booked/completed/cancelled/no_show）。取消も履歴に残す。
+- visit_reservations.csv: 予約ID、入居者ID、氏名（予約時の参考情報）、面会日、開始・終了、予約時所属、続柄、人数、status（booked/completed/cancelled/no_show）、changed_from_id、confirmed_at。取消も履歴に残す。
 - 所属は仮に「従来」「ユニット」としている。変更する場合はアダプターの検証値・選択肢も変更する。
 
 ## 判定

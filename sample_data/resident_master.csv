@@ -1,101 +1,101 @@
-﻿id,name,name_romaji,affiliation,status
-1,山田太郎,yamada taro,従来,alive
-2,山田花子,yamada hanako,ユニット,end_of_life
-3,鈴木一郎,suzuki ichiro,従来,hospitalized
-4,田中次郎,tanaka jiro,ユニット,discharged
-5,高橋三郎,takahashi saburo,従来,deceased
-6,佐藤花子,sato hanako,従来,alive
-7,伊藤一郎,ito ichiro,従来,alive
-8,伊藤和子,ito kazuko,ユニット,alive
-9,渡辺次郎,watanabe jiro,ユニット,alive
-10,渡辺信子,watanabe nobuko,従来,alive
-11,中村健一,nakamura kenichi,従来,alive
-12,中村明子,nakamura akiko,ユニット,alive
-13,小林正夫,kobayashi masao,ユニット,end_of_life
-14,小林敦子,kobayashi atsuko,従来,alive
-15,加藤清,kato kiyoshi,従来,alive
-16,加藤恵子,kato keiko,ユニット,alive
-17,吉田勇,yoshida isamu,ユニット,alive
-18,吉田文子,yoshida fumiko,従来,alive
-19,山本茂,yamamoto shigeru,従来,alive
-20,山本秋子,yamamoto akiko,ユニット,alive
-21,松本昇,matsumoto noboru,ユニット,alive
-22,松本光子,matsumoto mitsuko,従来,alive
-23,井上博,inoue hiroshi,従来,alive
-24,井上久子,inoue hisako,ユニット,alive
-25,木村実,kimura minoru,ユニット,alive
-26,木村典子,kimura noriko,従来,alive
-27,林勝,hayashi masaru,従来,hospitalized
-28,林真理子,hayashi mariko,ユニット,alive
-29,清水守,shimizu mamoru,ユニット,alive
-30,清水美代子,shimizu miyoko,従来,alive
-31,斎藤進,saito susumu,従来,alive
-32,斎藤静江,saito shizue,ユニット,alive
-33,森明,mori akira,ユニット,alive
-34,森春子,mori haruko,従来,alive
-35,池田誠,ikeda makoto,従来,alive
-36,池田絹子,ikeda kinuko,ユニット,alive
-37,橋本隆,hashimoto takashi,ユニット,alive
-38,橋本洋子,hashimoto yoko,従来,alive
-39,阿部和夫,abe kazuo,従来,discharged
-40,阿部良子,abe yoshiko,ユニット,alive
-41,石川文雄,ishikawa fumio,ユニット,alive
-42,石川由美子,ishikawa yumiko,従来,alive
-43,前田敏夫,maeda toshio,従来,alive
-44,前田幸子,maeda sachiko,ユニット,alive
-45,藤田修,fujita osamu,ユニット,alive
-46,藤田正子,fujita masako,従来,alive
-47,岡田平次,okada heiji,従来,alive
-48,岡田節子,okada setsuko,ユニット,alive
-49,長谷川慎一,hasegawa shinichi,ユニット,alive
-50,長谷川早苗,hasegawa sanae,従来,alive
-51,石井達夫,ishii tatsuo,従来,deceased
-52,石井京子,ishii kyoko,ユニット,alive
-53,村上章,murakami akira,ユニット,alive
-54,村上千代子,murakami chiyoko,従来,alive
-55,近藤孝義,kondo takayoshi,従来,alive
-56,近藤照子,kondo teruko,ユニット,alive
-57,坂本一郎,sakamoto ichiro,ユニット,alive
-58,坂本和子,sakamoto kazuko,従来,alive
-59,遠藤次郎,endo jiro,従来,alive
-60,遠藤信子,endo nobuko,ユニット,alive
-61,青木健一,aoki kenichi,ユニット,alive
-62,青木明子,aoki akiko,従来,alive
-63,藤井正夫,fujii masao,従来,alive
-64,藤井敦子,fujii atsuko,ユニット,alive
-65,西村清,nishimura kiyoshi,ユニット,hospitalized
-66,西村恵子,nishimura keiko,従来,alive
-67,福田勇,fukuda isamu,従来,alive
-68,福田文子,fukuda fumiko,ユニット,alive
-69,太田茂,ota shigeru,ユニット,alive
-70,太田秋子,ota akiko,従来,alive
-71,三浦昇,miura noboru,従来,alive
-72,三浦光子,miura mitsuko,ユニット,alive
-73,藤原博,fujiwara hiroshi,ユニット,alive
-74,藤原久子,fujiwara hisako,従来,alive
-75,岡本実,okamoto minoru,従来,alive
-76,岡本典子,okamoto noriko,ユニット,alive
-77,松田勝,matsuda masaru,ユニット,alive
-78,松田真理子,matsuda mariko,従来,alive
-79,中川守,nakagawa mamoru,従来,end_of_life
-80,中川美代子,nakagawa miyoko,ユニット,alive
-81,中島進,nakajima susumu,ユニット,alive
-82,中島静江,nakajima shizue,従来,alive
-83,原明,hara akira,従来,alive
-84,原春子,hara haruko,ユニット,alive
-85,小川誠,ogawa makoto,ユニット,alive
-86,小川絹子,ogawa kinuko,従来,alive
-87,竹内隆,takeuchi takashi,従来,alive
-88,竹内洋子,takeuchi yoko,ユニット,alive
-89,金子和夫,kaneko kazuo,ユニット,alive
-90,金子良子,kaneko yoshiko,従来,alive
-91,和田文雄,wada fumio,従来,alive
-92,和田由美子,wada yumiko,ユニット,discharged
-93,中野敏夫,nakano toshio,ユニット,alive
-94,中野幸子,nakano sachiko,従来,alive
-95,上田修,ueda osamu,従来,alive
-96,上田正子,ueda masako,ユニット,alive
-97,小野平次,ono heiji,ユニット,alive
-98,小野節子,ono setsuko,従来,alive
-99,田村慎一,tamura shinichi,従来,alive
-100,田村早苗,tamura sanae,ユニット,alive
+﻿id,name,name_romaji,affiliation,status,name_katakana
+1,山田太郎,yamada taro,従来,alive,ヤマダ タロウ
+2,山田花子,yamada hanako,ユニット,end_of_life,ヤマダ ハナコ
+3,鈴木一郎,suzuki ichiro,従来,hospitalized,スズキ イチロウ
+4,田中次郎,tanaka jiro,ユニット,discharged,タナカ ジロウ
+5,高橋三郎,takahashi saburo,従来,deceased,タカハシ サブロウ
+6,佐藤花子,sato hanako,従来,alive,サトウ ハナコ
+7,伊藤一郎,ito ichiro,従来,alive,イトウ イチロウ
+8,伊藤和子,ito kazuko,ユニット,alive,イトウ カズコ
+9,渡辺次郎,watanabe jiro,ユニット,alive,ワタナベ ジロウ
+10,渡辺信子,watanabe nobuko,従来,alive,ワタナベ ノブコ
+11,中村健一,nakamura kenichi,従来,alive,ナカムラ ケンイチ
+12,中村明子,nakamura akiko,ユニット,alive,ナカムラ アキコ
+13,小林正夫,kobayashi masao,ユニット,end_of_life,コバヤシ マサオ
+14,小林敦子,kobayashi atsuko,従来,alive,コバヤシ アツコ
+15,加藤清,kato kiyoshi,従来,alive,カトウ キヨシ
+16,加藤恵子,kato keiko,ユニット,alive,カトウ ケイコ
+17,吉田勇,yoshida isamu,ユニット,alive,ヨシダ イサム
+18,吉田文子,yoshida fumiko,従来,alive,ヨシダ フミコ
+19,山本茂,yamamoto shigeru,従来,alive,ヤマモト シゲル
+20,山本秋子,yamamoto akiko,ユニット,alive,ヤマモト アキコ
+21,松本昇,matsumoto noboru,ユニット,alive,マツモト ノボル
+22,松本光子,matsumoto mitsuko,従来,alive,マツモト ミツコ
+23,井上博,inoue hiroshi,従来,alive,イノウエ ヒロシ
+24,井上久子,inoue hisako,ユニット,alive,イノウエ ヒサコ
+25,木村実,kimura minoru,ユニット,alive,キムラ ミノル
+26,木村典子,kimura noriko,従来,alive,キムラ ノリコ
+27,林勝,hayashi masaru,従来,hospitalized,ハヤシ マサル
+28,林真理子,hayashi mariko,ユニット,alive,ハヤシ マリコ
+29,清水守,shimizu mamoru,ユニット,alive,シミズ マモル
+30,清水美代子,shimizu miyoko,従来,alive,シミズ ミヨコ
+31,斎藤進,saito susumu,従来,alive,サイトウ ススム
+32,斎藤静江,saito shizue,ユニット,alive,サイトウ シズエ
+33,森明,mori akira,ユニット,alive,モリ アキラ
+34,森春子,mori haruko,従来,alive,モリ ハルコ
+35,池田誠,ikeda makoto,従来,alive,イケダ マコト
+36,池田絹子,ikeda kinuko,ユニット,alive,イケダ キヌコ
+37,橋本隆,hashimoto takashi,ユニット,alive,ハシモト タカシ
+38,橋本洋子,hashimoto yoko,従来,alive,ハシモト ヨウコ
+39,阿部和夫,abe kazuo,従来,discharged,アベ カズオ
+40,阿部良子,abe yoshiko,ユニット,alive,アベ ヨシコ
+41,石川文雄,ishikawa fumio,ユニット,alive,イシカワ フミオ
+42,石川由美子,ishikawa yumiko,従来,alive,イシカワ ユミコ
+43,前田敏夫,maeda toshio,従来,alive,マエダ トシオ
+44,前田幸子,maeda sachiko,ユニット,alive,マエダ サチコ
+45,藤田修,fujita osamu,ユニット,alive,フジタ オサム
+46,藤田正子,fujita masako,従来,alive,フジタ マサコ
+47,岡田平次,okada heiji,従来,alive,オカダ ヘイジ
+48,岡田節子,okada setsuko,ユニット,alive,オカダ セツコ
+49,長谷川慎一,hasegawa shinichi,ユニット,alive,ハセガワ シンイチ
+50,長谷川早苗,hasegawa sanae,従来,alive,ハセガワ サナエ
+51,石井達夫,ishii tatsuo,従来,deceased,イシイ タツオ
+52,石井京子,ishii kyoko,ユニット,alive,イシイ キョウコ
+53,村上章,murakami akira,ユニット,alive,ムラカミ アキラ
+54,村上千代子,murakami chiyoko,従来,alive,ムラカミ チヨコ
+55,近藤孝義,kondo takayoshi,従来,alive,コンドウ タカヨシ
+56,近藤照子,kondo teruko,ユニット,alive,コンドウ テルコ
+57,坂本一郎,sakamoto ichiro,ユニット,alive,サカモト イチロウ
+58,坂本和子,sakamoto kazuko,従来,alive,サカモト カズコ
+59,遠藤次郎,endo jiro,従来,alive,エンドウ ジロウ
+60,遠藤信子,endo nobuko,ユニット,alive,エンドウ ノブコ
+61,青木健一,aoki kenichi,ユニット,alive,アオキ ケンイチ
+62,青木明子,aoki akiko,従来,alive,アオキ アキコ
+63,藤井正夫,fujii masao,従来,alive,フジイ マサオ
+64,藤井敦子,fujii atsuko,ユニット,alive,フジイ アツコ
+65,西村清,nishimura kiyoshi,ユニット,hospitalized,ニシムラ キヨシ
+66,西村恵子,nishimura keiko,従来,alive,ニシムラ ケイコ
+67,福田勇,fukuda isamu,従来,alive,フクダ イサム
+68,福田文子,fukuda fumiko,ユニット,alive,フクダ フミコ
+69,太田茂,ota shigeru,ユニット,alive,オオタ シゲル
+70,太田秋子,ota akiko,従来,alive,オオタ アキコ
+71,三浦昇,miura noboru,従来,alive,ミウラ ノボル
+72,三浦光子,miura mitsuko,ユニット,alive,ミウラ ミツコ
+73,藤原博,fujiwara hiroshi,ユニット,alive,フジワラ ヒロシ
+74,藤原久子,fujiwara hisako,従来,alive,フジワラ ヒサコ
+75,岡本実,okamoto minoru,従来,alive,オカモト ミノル
+76,岡本典子,okamoto noriko,ユニット,alive,オカモト ノリコ
+77,松田勝,matsuda masaru,ユニット,alive,マツダ マサル
+78,松田真理子,matsuda mariko,従来,alive,マツダ マリコ
+79,中川守,nakagawa mamoru,従来,end_of_life,ナカガワ マモル
+80,中川美代子,nakagawa miyoko,ユニット,alive,ナカガワ ミヨコ
+81,中島進,nakajima susumu,ユニット,alive,ナカジマ ススム
+82,中島静江,nakajima shizue,従来,alive,ナカジマ シズエ
+83,原明,hara akira,従来,alive,ハラ アキラ
+84,原春子,hara haruko,ユニット,alive,ハラ ハルコ
+85,小川誠,ogawa makoto,ユニット,alive,オガワ マコト
+86,小川絹子,ogawa kinuko,従来,alive,オガワ キヌコ
+87,竹内隆,takeuchi takashi,従来,alive,タケウチ タカシ
+88,竹内洋子,takeuchi yoko,ユニット,alive,タケウチ ヨウコ
+89,金子和夫,kaneko kazuo,ユニット,alive,カネコ カズオ
+90,金子良子,kaneko yoshiko,従来,alive,カネコ ヨシコ
+91,和田文雄,wada fumio,従来,alive,ワダ フミオ
+92,和田由美子,wada yumiko,ユニット,discharged,ワダ ユミコ
+93,中野敏夫,nakano toshio,ユニット,alive,ナカノ トシオ
+94,中野幸子,nakano sachiko,従来,alive,ナカノ サチコ
+95,上田修,ueda osamu,従来,alive,ウエダ オサム
+96,上田正子,ueda masako,ユニット,alive,ウエダ マサコ
+97,小野平次,ono heiji,ユニット,alive,オノ ヘイジ
+98,小野節子,ono setsuko,従来,alive,オノ セツコ
+99,田村慎一,tamura shinichi,従来,alive,タムラ シンイチ
+100,田村早苗,tamura sanae,ユニット,alive,タムラ サナエ

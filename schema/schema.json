@@ -4,7 +4,8 @@
     "name",
     "name_romaji",
     "affiliation",
-    "status"
+    "status",
+    "name_katakana"
   ],
   "visit_schedule": [
     "id",
@@ -32,6 +33,8 @@
     "affiliation_at_booking",
     "relationship",
     "visitors_count",
-    "status"
+    "status",
+    "changed_from_id",
+    "confirmed_at"
   ]
 }
