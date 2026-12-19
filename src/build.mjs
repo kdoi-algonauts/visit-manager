@@ -5,7 +5,7 @@ import {Workbook,SpreadsheetFile} from '@oai/artifact-tool';
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 const version=(await fs.readFile(path.join(root,'VERSION'),'utf8')).trim();
 const w=Workbook.create();
-const [ui,people,schedule,policy,visits,cal,month]=['氏名検索','入居者管理','日時管理','制約設定','予約管理','月間カレンダー','月間予約一覧'].map(n=>w.worksheets.add(n));
+const [guide,ui,people,schedule,policy,visits,cal,month]=['受付ガイド','氏名検索','入居者管理','日時管理','制約設定','予約管理','月間カレンダー','月間予約一覧'].map(n=>w.worksheets.add(n));
 const limits={people:507,schedule:207,policy:20,visits:3007};
 const dark='#254A59', amber='#FFF4D8', light='#E7EFF2';
 const col=(i)=>String.fromCharCode(65+i);
@@ -211,6 +211,60 @@ for(const r of ['B11:B11','E40:E239']){ui.getRange(r).conditionalFormats.addCust
 ui.getRange('A12:K13').format.rowHeight=27;ui.getRange('A4:K4').format.rowHeight=27;ui.getRange('F4:K4').format.fill=light;ui.getRange('A5:K5').format.rowHeight=25;ui.getRange('A5:K5').format.fill='#E7EFF2';ui.getRange('A17:D36').conditionalFormats.addCustom('=AND($L17<>"",$L17=$L$6)',{fill:'#D9F0DC'});
 for(const r of ['A12:B12','C12:D12','E12:F12','G12:H12','I12:K12','E13:F13','G13:H13','I13:K13']){ui.getRange(r).format.fill=light;}
 ui.getRange('A38:K38').format.fill=light;
+
+// Entry sheet: only navigation and guidance. Existing business logic stays on 氏名検索.
+setup(guide,[12,12,12,12,3,12,12,12,3,12,12,12],24);
+guide.getRange('A1:L24').format.rowHeight=21;
+function panel(addr,label,{fill='#F2F5F6',ink=dark,bold=false,size=11,border=true}={}){
+ const rr=guide.getRange(addr);rr.merge();rr.values=[[label]];
+ rr.format={fill,font:{name:'Arial',size,bold,color:ink},horizontalAlignment:'center',verticalAlignment:'center',wrapText:true};
+ if(border)rr.format.borders={preset:'outside',style:'thin',color:'#C4D2D7'};
+}
+function arrow(addr){panel(addr,'↓',{fill:'#FFFFFF',size:14,bold:true,border:false});}
+panel('A2:H2','面会管理 v'+version,{fill:'#FFFFFF',bold:true,size:17,border:false});
+guide.getRange('A2:L2').format.rowHeight=32;
+panel('J2:L2','DB状態',{fill:'#FFFFFF',border:false});
+panel('J3:L3','',{fill:'#F2F5F6',bold:true});
+f(guide,'J3',"='氏名検索'!B3");
+guide.getRange('J3:L3').conditionalFormats.addCustom('=$J$3="READY"',{fill:'#D9F0DC',font:{bold:true,color:'#17602B'}});
+guide.getRange('J3:L3').conditionalFormats.addCustom('=AND($J$3<>"READY",$J$3<>"DEMO")',{fill:'#FCE9E7',font:{bold:true,color:'#A12820'}});
+panel('A4:L4','何をしたいですか？',{fill:dark,ink:'#FFFFFF',bold:true,size:14});
+guide.getRange('A4:L4').format.rowHeight=30;
+for(const a of ['A5:D5','F5:H5','J5:L5'])arrow(a);
+panel('A6:D7','面会の受付・予約',{fill:'#DCE9EE',bold:true,size:14});
+panel('F6:H7','全員の予定確認',{fill:'#DCE9EE',bold:true,size:14});
+panel('J6:L7','管理設定',{fill:'#E8EAED',bold:true,size:14});
+panel('A8:D9','氏名検索を開く',{fill:'#E7EFF2',bold:true,size:13});
+panel('F8:H9','月間カレンダーを開く',{fill:'#E7EFF2',bold:true,size:13});
+panel('J8:L9','入居者管理',{fill:'#E7EFF2',bold:true,size:13});
+arrow('A10:D10');arrow('F10:H10');
+panel('A11:D12','氏名を入力し、対象者を選択');
+panel('F11:H12','今日から1か月間の全員の面会予定を確認');
+panel('J10:L11','入居者の所属・状態を更新',{fill:'#FFFFFF',border:false});
+panel('J12:L13','日時管理',{fill:'#E7EFF2',bold:true,size:13});
+arrow('A13:D13');arrow('F13:H13');
+panel('A14:D15','状態・既存予約・次回可能枠を確認');
+panel('F14:H15','カレンダーで確認・印刷');
+panel('J14:L15','営業時間・面会枠・除外日を設定',{fill:'#FFFFFF',border:false});
+arrow('A16:D16');arrow('F16:H16');
+panel('A17:D18','新規予約：希望日時・続柄・人数を選択');
+panel('F17:H18','5件超の日や全件印刷は「全件一覧」');
+panel('J16:L17','制約設定',{fill:'#E7EFF2',bold:true,size:13});
+panel('J18:L19','面会間隔・未来予約上限を設定',{fill:'#FFFFFF',border:false});
+arrow('A19:D19');
+panel('A20:D20','判定は可能？',{fill:dark,ink:'#FFFFFF',bold:true});
+panel('A21:B21','可能 ↓',{fill:'#D9F0DC',ink:'#17602B',bold:true,border:false});
+panel('C21:D21','不可 ↓',{fill:'#FFF4D8',ink:'#754B0B',bold:true,border:false});
+panel('A22:B23','予約登録',{fill:'#D9F0DC',ink:'#17602B',bold:true});
+panel('C22:D23','理由を確認し日時を再調整',{fill:'#FFF4D8',ink:'#754B0B'});
+panel('F20:H23','対象者の予約を強調したいときは氏名検索からカレンダーを開く',{fill:'#F2F5F6'});
+panel('J20:L23','編集後は各管理シートで「DB保存」',{fill:'#F2F5F6'});
+panel('A24:L24','取消・実績確定は氏名検索から対象者の予約IDを選び「状態更新」。DBがREADYでない場合は再読込。',{fill:'#FFFFFF',border:false});
+guide.getRange('A24:L24').format.rowHeight=28;
+for(const s of [ui,people,schedule,policy,visits,cal,month]){
+ cell(s,'A1','受付ガイドへ');s.getRange('A1:B1').format.fill=light;s.getRange('A1:B1').format.rowHeight=23;
+}
+
 console.log('recalculate');
 w.recalculate();
 console.log((await w.inspect({kind:'table',range:'氏名検索!A3:K11',include:'values,formulas',tableMaxRows:9,tableMaxCols:11,maxChars:6000})).ndjson);
@@ -218,8 +272,8 @@ console.log((await w.inspect({kind:'table',range:'月間カレンダー!A3:G15',
 console.log((await w.inspect({kind:'table',range:'月間予約一覧!A7:H12',include:'values',tableMaxRows:6,tableMaxCols:8})).ndjson);
 console.log((await w.inspect({kind:'table',range:'氏名検索!A40:F46',include:'values',tableMaxRows:7,tableMaxCols:6})).ndjson);
 console.log("error scan",(await w.inspect({kind:"match",searchTerm:"#REF!|#DIV/0!|#VALUE!|#NAME\\?|#N/A|#NUM!|#NULL!",options:{useRegex:true,maxResults:10}})).ndjson);
-for(const [s,r,n] of [[ui,'A1:K22','main'],[cal,'A1:G30','calendar'],[month,'A1:H13','month-list'],[ui,'A38:K47','slots'],[people,'A1:D15','resident'],[schedule,'A1:I17','schedule'],[policy,'A1:D12','policy'],[visits,'A1:I15','reservations']]){
- const image=await w.render({sheetName:s.name,range:r,scale:1,format:'png'});await fs.writeFile(path.join(root,'../v051-'+n+'.png'),new Uint8Array(await image.arrayBuffer()));
+for(const [s,r,n] of [[guide,'A1:L24','guide'],[ui,'A1:K22','main'],[cal,'A1:G30','calendar'],[month,'A1:H13','month-list'],[ui,'A38:K47','slots'],[people,'A1:D15','resident'],[schedule,'A1:I17','schedule'],[policy,'A1:D12','policy'],[visits,'A1:I15','reservations']]){
+ const image=await w.render({sheetName:s.name,range:r,scale:1,format:'png'});await fs.writeFile(path.join(root,'../v060-'+n+'.png'),new Uint8Array(await image.arrayBuffer()));
 }
 if(process.env.VISIT_TEST_SAMPLE==='1'){
 cell(ui,'B4','佐藤');w.recalculate();console.log("single-name",ui.getRange('L6').values,ui.getRange('D6').values);

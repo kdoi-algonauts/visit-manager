@@ -13,14 +13,15 @@ try {
     $module = $project.VBComponents.Add(1)
     $module.Name = 'Database'
     $module.CodeModule.AddFromString([IO.File]::ReadAllText((Join-Path $PSScriptRoot 'vba\Database.bas'), [Text.Encoding]::UTF8))
-    $project.VBComponents.Item($book.CodeName).CodeModule.AddFromString("Private Sub Workbook_Open()`r`n    LoadAll`r`nEnd Sub`r`nPrivate Sub Workbook_SheetChange(ByVal Sh As Object, ByVal Target As Range)`r`n    If Sh.Index = 1 Then`r`n        If Not Intersect(Target, Sh.Range(`"B4`")) Is Nothing Then HomeChanged`r`n    End If`r`nEnd Sub")
-    $home = $book.Worksheets.Item(1)
-    $people = $book.Worksheets.Item(2)
-    $schedule = $book.Worksheets.Item(3)
-    $policy = $book.Worksheets.Item(4)
-    $reservations = $book.Worksheets.Item(5)
-    $cal = $book.Worksheets.Item(6)
-    $month = $book.Worksheets.Item(7)
+    $project.VBComponents.Item($book.CodeName).CodeModule.AddFromString("Private Sub Workbook_Open()`r`n    ShowGuide`r`n    LoadAll`r`nEnd Sub`r`nPrivate Sub Workbook_SheetChange(ByVal Sh As Object, ByVal Target As Range)`r`n    If Sh.Name = `"氏名検索`" Then`r`n        If Not Intersect(Target, Sh.Range(`"B4`")) Is Nothing Then HomeChanged`r`n    End If`r`nEnd Sub")
+    $home = $book.Worksheets.Item('氏名検索')
+    $people = $book.Worksheets.Item('入居者管理')
+    $schedule = $book.Worksheets.Item('日時管理')
+    $policy = $book.Worksheets.Item('制約設定')
+    $reservations = $book.Worksheets.Item('予約管理')
+    $cal = $book.Worksheets.Item('月間カレンダー')
+    $month = $book.Worksheets.Item('月間予約一覧')
+    $guide = $book.Worksheets.Item('受付ガイド')
     $formulas = Get-Content -Raw -Encoding UTF8 (Join-Path $PSScriptRoot 'formulas.json') | ConvertFrom-Json
     foreach($sheetEntry in $formulas.PSObject.Properties) {
         $target = $book.Worksheets.Item($sheetEntry.Name)
@@ -67,6 +68,12 @@ try {
     Add-Button $cal 'G3' '氏名検索へ' 'ShowHome'
     Add-Button $cal 'G4' '全件一覧' 'ShowMonthlyList'
     Add-Button $month 'H3' 'カレンダーへ' 'ShowCalendar'
+    foreach($sheet in @($home,$people,$schedule,$policy,$reservations,$cal,$month)) { Add-Button $sheet 'A1:B1' '受付ガイドへ' 'ShowGuide' }
+    Add-Button $guide 'A8:D9' '氏名検索を開く' 'ShowHome'
+    Add-Button $guide 'F8:H9' '月間カレンダーを開く' 'ShowAllCalendar'
+    Add-Button $guide 'J8:L9' '入居者管理' 'ShowPeople'
+    Add-Button $guide 'J12:L13' '日時管理' 'ShowSchedule'
+    Add-Button $guide 'J16:L17' '制約設定' 'ShowPolicy'
     $reservations.Range('J:P').EntireColumn.Hidden = $true
     $cal.Range('H:N').EntireColumn.Hidden = $true
     $month.Range('I:J').EntireColumn.Hidden = $true
@@ -87,8 +94,8 @@ try {
     foreach($entry in @(@($home,'H10'),@($home,'D13'),@($people,'C8:C507'),@($people,'D8:D507'),@($schedule,'C8:C207'),@($schedule,'F8:F207'),@($schedule,'G8:G207'))) {
         $entry[0].Range($entry[1]).Validation.ShowError = $true
     }
-    foreach($sheet in @($home,$people,$schedule,$policy,$reservations,$cal,$month)) {$sheet.Protect()}
-    $home.Activate()
+    foreach($sheet in @($home,$people,$schedule,$policy,$reservations,$cal,$month,$guide)) {$sheet.Protect()}
+    $guide.Activate()
     $book.SaveAs($output,52); $book.Close($false); $book = $null
     Write-Host "Built: $output"
 } finally {

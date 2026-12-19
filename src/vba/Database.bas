@@ -9,7 +9,13 @@ Private loaded As Boolean
 Private autoBusy As Boolean
 
 Private Function W(ByVal n As Long) As Worksheet
-    Set W = ThisWorkbook.Worksheets(n)
+    Set W = ThisWorkbook.Worksheets(Choose(n, "氏名検索", "入居者管理", "日時管理", "制約設定", "予約管理", "月間カレンダー", "月間予約一覧", "受付ガイド"))
+End Function
+Private Function CurrentSheetNumber() As Long
+    Dim n As Long
+    For n = 1 To 8
+        If ActiveSheet.Name = W(n).Name Then CurrentSheetNumber = n: Exit Function
+    Next
 End Function
 Private Function DbName(ByVal n As Long) As String
     DbName = Choose(n - 1, "resident_master.csv", "visit_schedule.csv", "visit_policy.csv", "visit_reservations.csv")
@@ -270,7 +276,7 @@ Public Sub LoadAll()
     On Error GoTo Failed
     Dim n As Long, why As String
     loaded = False
-    For n = 1 To 7
+    For n = 1 To 8
         W(n).Unprotect
         W(n).Protect UserInterfaceOnly:=True
     Next
@@ -319,7 +325,7 @@ End Sub
 Public Sub SaveCurrent()
     On Error GoTo Failed
     Dim n As Long
-    n = ActiveSheet.Index
+    n = CurrentSheetNumber()
     If n < 2 Or n > 4 Then Exit Sub
     SaveDb n
     RefreshNext
@@ -342,7 +348,7 @@ Public Sub AddCurrent()
     On Error GoTo Failed
     GuardWrite
     Dim n As Long, r As Long
-    n = ActiveSheet.Index
+    n = CurrentSheetNumber()
     If n <> 2 And n <> 3 Then Exit Sub
     r = NewRow(n)
     W(n).Cells(r, 1).Value2 = NextId(n)
@@ -407,10 +413,26 @@ Failed:
     MsgBox why, vbExclamation
 End Sub
 Public Sub SelectSlot()
-    If ActiveSheet.Index <> 1 Or ActiveCell.Row < 40 Or ActiveCell.Row > 239 Then MsgBox "Select a row in the slot list.": Exit Sub
+    If ActiveSheet.Name <> W(1).Name Or ActiveCell.Row < 40 Or ActiveCell.Row > 239 Then MsgBox "Select a row in the slot list.": Exit Sub
     If Len(W(1).Cells(ActiveCell.Row, 1).Value2) = 0 Then Exit Sub
     W(1).Range("D10").Value2 = W(1).Cells(ActiveCell.Row, 2).Value2
     W(1).Range("F10").Value2 = W(1).Cells(ActiveCell.Row, 3).Value2
+End Sub
+Public Sub ShowGuide(): W(8).Activate: End Sub
+Public Sub ShowAllCalendar()
+    On Error GoTo Failed
+    If loaded Then
+        autoBusy = True
+        W(1).Range("B4,L4:M4,O4,B13").ClearContents
+        ClearNext
+        Application.CalculateFull
+    End If
+    autoBusy = False
+    ShowCalendar
+    Exit Sub
+Failed:
+    autoBusy = False
+    MsgBox Err.Description, vbExclamation
 End Sub
 Public Sub ShowHome(): W(1).Activate: End Sub
 Public Sub ShowPeople(): W(2).Activate: End Sub
@@ -442,7 +464,7 @@ Public Sub SelectPerson()
     On Error GoTo Failed
     Dim r As Long
     r = ActiveCell.Row
-    If ActiveSheet.Index <> 1 Or r < 17 Or r > 36 Then Err.Raise 5, , "氏名候補の行をクリックしてください。"
+    If ActiveSheet.Name <> W(1).Name Or r < 17 Or r > 36 Then Err.Raise 5, , "氏名候補の行をクリックしてください。"
     If Not IsNumeric(W(1).Cells(r, 12).Value2) Or W(1).Cells(r, 12).Value2 = "" Then Err.Raise 5, , "氏名候補がありません。"
     W(1).Range("L4").Value2 = W(1).Cells(r, 12).Value2
     W(1).Range("M4").Value2 = W(1).Range("B4").Value2

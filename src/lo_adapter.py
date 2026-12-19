@@ -13,6 +13,7 @@ from pathlib import Path
 import tempfile
 import uno
 
+SHEET_NAMES = ("氏名検索","入居者管理","日時管理","制約設定","予約管理","月間カレンダー","月間予約一覧","受付ガイド")
 NAMES = ("resident_master", "visit_schedule", "visit_policy", "visit_reservations")
 HEADERS = (
     ("id","name","affiliation","status"),
@@ -30,7 +31,7 @@ def doc():
     return XSCRIPTCONTEXT.getDocument()
 
 def sheet(n):
-    return doc().Sheets.getByIndex(n)
+    return doc().Sheets.getByName(SHEET_NAMES[n])
 
 def cell(n, a):
     return sheet(n).getCellRangeByName(a)
@@ -165,11 +166,11 @@ def ensure_saved():
             raise ValueError("未保存のDB編集があります: "+NAMES[i])
 
 def unprotect_all():
-    for i in range(doc().Sheets.Count):
+    for i in range(len(SHEET_NAMES)):
         if sheet(i).isProtected(): sheet(i).unprotect("")
 
 def protect_all():
-    for i in range(doc().Sheets.Count):
+    for i in range(len(SHEET_NAMES)):
         if not sheet(i).isProtected(): sheet(i).protect("")
 
 def notify(message,error=False):
@@ -230,19 +231,24 @@ def load_core():
         raise
 
 @action
+def open_app(*args):
+    guide()
+    load_core()
+
+@action
 def load_all(*args):
     load_core()
 
 @action
 def save_current(*args):
-    i=doc().CurrentController.ActiveSheet.getCellByPosition(0,0).CellAddress.Sheet-1
+    i=SHEET_NAMES.index(doc().CurrentController.ActiveSheet.Name)-1
     if i not in (0,1,2): raise ValueError("編集用DBシートを選択してください。")
     write(i);refresh_next();notify("DB保存完了")
 
 @action
 def add_current(*args):
     guard()
-    i=doc().CurrentController.ActiveSheet.getCellByPosition(0,0).CellAddress.Sheet-1
+    i=SHEET_NAMES.index(doc().CurrentController.ActiveSheet.Name)-1
     if i not in (0,1): raise ValueError("入居者または日時DBを選択してください。")
     rows=raw_rows(i)
     if len(rows)>=LIMITS[i]: raise ValueError("行数上限")
@@ -307,7 +313,7 @@ def set_next(message):
 @action
 def select_person(*args):
     c=doc().CurrentController
-    if c.ActiveSheet.getCellByPosition(0,0).CellAddress.Sheet!=0:
+    if c.ActiveSheet.Name!=SHEET_NAMES[0]:
         raise ValueError("氏名検索シートで候補を選択してください。")
     sel=c.getSelection()
     row=sel.getRangeAddress().StartRow if hasattr(sel,"getRangeAddress") else sel.getCellAddress().Row
@@ -378,6 +384,14 @@ def search_next(apply):
             for a,v in zip(("B10","D10","F10"),original):cell(0,a).Formula=v
             calc()
 
+def guide(*args): doc().CurrentController.setActiveSheet(sheet(7))
+
+@action
+def calendar_all(*args):
+    for a in ("B4","L4","M4","O4","B13"):cell(0,a).String=""
+    clear_next();calc()
+    calendar_view()
+
 def home(*args): doc().CurrentController.setActiveSheet(sheet(0))
 def people(*args): doc().CurrentController.setActiveSheet(sheet(1))
 def schedule(*args): doc().CurrentController.setActiveSheet(sheet(2))
@@ -396,4 +410,4 @@ def month_view(*args):
     except Exception as exc:
         notify("印刷範囲の更新に失敗しました。印刷範囲を確認してください: "+str(exc),True)
 
-g_exportedScripts=(home_changed,select_person,next_available,load_all,save_current,add_current,register_visit,update_visit,select_slot,home,people,schedule,policy,reservations,calendar_view,month_view)
+g_exportedScripts=(open_app,guide,calendar_all,home_changed,select_person,next_available,load_all,save_current,add_current,register_visit,update_visit,select_slot,home,people,schedule,policy,reservations,calendar_view,month_view)

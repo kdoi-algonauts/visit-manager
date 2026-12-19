@@ -4,6 +4,7 @@ import json, os, re, shutil, subprocess, tempfile, time, zipfile
 from pathlib import Path
 from xml.etree import ElementTree as ET
 import uno
+from lo_adapter import SHEET_NAMES
 ROOT=Path(__file__).resolve().parent.parent
 OUT=ROOT/"面会管理.ods"
 def prop(k,v):
@@ -11,7 +12,7 @@ def prop(k,v):
 def uri(fn):
     return "vnd.sun.star.script:lo_adapter.py$"+fn+"?language=Python&location=document"
 def build(d):
-    sh=[d.Sheets.getByIndex(i) for i in range(7)]
+    sh=[d.Sheets.getByName(name) for name in SHEET_NAMES]
     for name,fs in json.loads((ROOT/"src/formulas.json").read_text()).items():
         for addr,f in fs.items():
             d.Sheets.getByName(name).getCellRangeByName(addr).Formula=re.sub(r"'([^']+)'!",r"'\1'.",f).replace(",",";")
@@ -46,6 +47,8 @@ def build(d):
     sh[4].getCellRangeByName("B4:C4").clearContents(23)
     button(4,"D4","戻る","home")
     button(5,"G3","氏名検索へ","home");button(5,"G4","全件一覧","month_view");button(6,"H3","カレンダーへ","calendar_view")
+    for i in range(7):button(i,"A1:B1","受付ガイドへ","guide")
+    for a,l,f in [("A8:D9","氏名検索を開く","home"),("F8:H9","月間カレンダーを開く","calendar_all"),("J8:L9","入居者管理","people"),("J12:L13","日時管理","schedule"),("J16:L17","制約設定","policy")]:button(7,a,l,f)
     for col in range(9,16):sh[4].Columns.getByIndex(col).IsVisible=False
     for col in range(7,14):sh[5].Columns.getByIndex(col).IsVisible=False
     for col in (8,9):sh[6].Columns.getByIndex(col).IsVisible=False
@@ -75,7 +78,7 @@ def build(d):
     sh[6].setTitleRows(sh[6].getCellRangeByName("A7:H7").getRangeAddress())
     sh[6].setPrintTitleRows(True)
     for s in sh:s.protect("")
-    uno.invoke(d.Events,"replaceByName",("OnLoad",uno.Any("[]com.sun.star.beans.PropertyValue",(prop("EventType","Script"),prop("Script",uri("load_all"))))))
+    uno.invoke(d.Events,"replaceByName",("OnLoad",uno.Any("[]com.sun.star.beans.PropertyValue",(prop("EventType","Script"),prop("Script",uri("open_app"))))))
     try:
         sheet_events=sh[0].getEvents()
         if not sheet_events.hasByName("OnChange"): raise RuntimeError(str(sheet_events.getElementNames()))
@@ -83,7 +86,7 @@ def build(d):
         print("Automatic name-search event configured.")
     except Exception as exc:
         print("Warning: name-search change event not configured; use the next-slot button:",exc)
-    d.CurrentController.setActiveSheet(sh[0]);d.calculateAll()
+    d.CurrentController.setActiveSheet(sh[7]);d.calculateAll()
     d.storeAsURL(uno.systemPathToFileUrl(str(OUT)),(prop("FilterName","calc8"),prop("Overwrite",True)))
 def embed():
     ns="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0"
