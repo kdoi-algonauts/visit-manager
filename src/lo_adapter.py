@@ -13,7 +13,7 @@ from pathlib import Path
 import tempfile
 import uno
 
-SHEET_NAMES = ("氏名検索","入居者管理","日時管理","制約設定","予約管理","月間カレンダー","月間予約一覧","受付ガイド")
+SHEET_NAMES = ("氏名検索","入居者管理","日時管理","制約設定","予約管理","月間カレンダー","月間予約一覧","受付")
 NAMES = ("resident_master", "visit_schedule", "visit_policy", "visit_reservations")
 HEADERS = (
     ("id","name","affiliation","status"),
@@ -35,6 +35,9 @@ def sheet(n):
 
 def cell(n, a):
     return sheet(n).getCellRangeByName(a)
+
+def input_cell(a):
+    return cell(7, {"B13":"B14", "D13":"F14"}.get(a,a))
 
 def db_path(i):
     url = doc().URL
@@ -215,7 +218,7 @@ def policy_lists():
 
 def load_core():
     cell(0,"B3").String="LOADING"
-    cell(0,"L4").String="";cell(0,"M4").String="";cell(0,"O4").String=cell(0,"B4").String;clear_next()
+    cell(0,"L4").String="";cell(0,"M4").String="";cell(0,"N4").String="";input_cell("B5").String="";input_cell("B13").String="";cell(0,"O4").String=input_cell("B4").String;clear_next()
     try:
         allrows=[read_rows(i) for i in range(4)]
         for i,rows in enumerate(allrows):
@@ -260,7 +263,7 @@ def add_current(*args):
 
 @action
 def register_visit(*args):
-    guard();ensure_saved();calc()
+    guard();ensure_saved();calc();guard_selection()
     if cell(0,"B11").String not in ("可能","可能（看取り）"): raise ValueError("予約不可: "+cell(0,"B11").String)
     rows=raw_rows(3)
     if len(rows)>=LIMITS[3]: raise ValueError("予約行数上限")
@@ -277,7 +280,7 @@ def register_visit(*args):
 
 @action
 def update_visit(*args):
-    guard();ensure_saved()
+    guard();ensure_saved();calc();guard_selection()
     rid=positive(cell(0,"B13").Value);resident=positive(cell(0,"L6").Value);target=cell(0,"D13").String
     rows=raw_rows(3);new=list(rows)
     for pos,r in enumerate(rows):
@@ -289,16 +292,21 @@ def update_visit(*args):
     else: raise ValueError("予約ID不明")
     try: put(3,new);write(3)
     except Exception: put(3,rows);raise
-    cell(0,"B13").String="";refresh_next();notify("予約状態更新完了")
+    input_cell("B13").String="";refresh_next();notify("予約状態更新完了")
 
 @action
 def select_slot(*args):
-    selection=doc().CurrentController.getSelection()
+    c=doc().CurrentController
+    selection=c.getSelection()
     row=selection.getRangeAddress().StartRow if hasattr(selection,"getRangeAddress") else selection.getCellAddress().Row
-    if not 39<=row<=238 or not sheet(0).getCellByPosition(0,row).String: raise ValueError("基本時間枠の行を選択してください。")
-    cell(0,"D10").Value=sheet(0).getCellByPosition(1,row).Value
-    cell(0,"F10").Value=sheet(0).getCellByPosition(2,row).Value
+    if c.ActiveSheet.Name!=SHEET_NAMES[7] or not 18<=row<=217: raise ValueError("基本時間枠の行を選択してください。")
+    row+=21
+    if not sheet(0).getCellByPosition(0,row).String: raise ValueError("基本時間枠がありません。")
+    input_cell("D10").Value=sheet(0).getCellByPosition(1,row).Value
+    input_cell("F10").Value=sheet(0).getCellByPosition(2,row).Value
     calc()
+    c.select(input_cell("D10"))
+
 
 def clear_next():
     for a in ("L5","M5","N5","P5","Q5","R5"): cell(0,a).String=""
@@ -310,21 +318,32 @@ def set_next(message):
         cell(0,"N5").String=message
     calc()
 
+def guard_selection():
+    if cell(0,"D4").Value>1 and input_cell("B5").String!=cell(0,"N4").String:
+        raise ValueError("対象者の選択を確定してください。")
+
+def apply_candidate():
+    calc()
+    choice=input_cell("B5").String
+    labels=[r[0] for r in cell(7,"M17:M36").getDataArray()]
+    if choice!=cell(0,"N4").String:
+        for a in ("D10","F10","H10","J10"):input_cell(a).String=""
+    cell(0,"L4").String="";cell(0,"M4").String=""
+    cell(0,"N4").String=choice
+    input_cell("B13").String=""
+    if choice:
+        if choice not in labels: raise ValueError("氏名候補リストから選択してください。")
+        candidate=cell(0,"L"+str(17+labels.index(choice)))
+        if candidate.Value<=0: raise ValueError("氏名候補がありません。")
+        cell(0,"L4").Value=candidate.Value
+        cell(0,"M4").String=input_cell("B4").String
+    cell(0,"O4").String=input_cell("B4").String
+    refresh_next()
+
 @action
 def select_person(*args):
-    c=doc().CurrentController
-    if c.ActiveSheet.Name!=SHEET_NAMES[0]:
-        raise ValueError("氏名検索シートで候補を選択してください。")
-    sel=c.getSelection()
-    row=sel.getRangeAddress().StartRow if hasattr(sel,"getRangeAddress") else sel.getCellAddress().Row
-    if not 16<=row<=35: raise ValueError("氏名候補の行をクリックしてください。")
-    candidate=sheet(0).getCellByPosition(11,row)
-    if candidate.Value<=0: raise ValueError("氏名候補がありません。")
-    cell(0,"L4").Value=candidate.Value
-    cell(0,"M4").String=cell(0,"B4").String
-    cell(0,"O4").String=cell(0,"B4").String
-    cell(0,"B13").String=""
-    refresh_next()
+    guard()
+    apply_candidate()
 
 def date_serial(d): return (d-EPOCH).days
 
@@ -342,15 +361,19 @@ def refresh_next():
 
 def home_changed(*args):
     if _busy or cell(0,"B3").String!="READY":return
-    if cell(0,"B4").String==cell(0,"O4").String:return
-    _name_changed()
+    if input_cell("B4").String!=cell(0,"O4").String:
+        _name_changed()
+    elif input_cell("B5").String!=cell(0,"N4").String:
+        select_person()
 
 @action
 def _name_changed(*args):
-    query=cell(0,"B4").String
+    query=input_cell("B4").String
     cell(0,"O4").String=query
-    cell(0,"L4").String="";cell(0,"M4").String=""
-    cell(0,"B13").String=""
+    cell(0,"L4").String="";cell(0,"M4").String="";cell(0,"N4").String=""
+    input_cell("B5").String=""
+    input_cell("B13").String=""
+    for a in ("D10","F10","H10","J10"):input_cell(a).String=""
     refresh_next()
 
 def search_next(apply):
@@ -360,19 +383,19 @@ def search_next(apply):
     global_reason=cell(0,"L7").String
     if global_reason:
         set_next(global_reason);return
-    original=[cell(0,a).Formula for a in ("B10","D10","F10")]
+    original=[input_cell(a).Formula for a in ("B10","D10","F10")]
     found=False
     try:
         today=date_serial(date.today())
         earliest=max(today,int(cell(0,"H7").Value))
         for day in range(earliest,int(cell(0,"U5").Value)):
-            cell(0,"B10").Value=day
+            input_cell("B10").Value=day
             calc()
             rows=cell(0,"A40:F239").getDataArray()
             candidates=[(r[1],r[2]) for r in rows if r[0]!="" and r[4]=="可能"]
             if not candidates: continue
             start,end=min(candidates)
-            cell(0,"D10").Value=start;cell(0,"F10").Value=end;calc()
+            input_cell("D10").Value=start;input_cell("F10").Value=end;calc()
             if cell(0,"B11").String!="可能": continue
             found=True
             for a,v in zip(("P5","Q5","R5"),(day,start,end)):cell(0,a).Value=v
@@ -381,18 +404,19 @@ def search_next(apply):
         set_next("1か月以内に予約可能枠なし")
     finally:
         if not found or not apply:
-            for a,v in zip(("B10","D10","F10"),original):cell(0,a).Formula=v
+            for a,v in zip(("B10","D10","F10"),original):input_cell(a).Formula=v
             calc()
 
 def guide(*args): doc().CurrentController.setActiveSheet(sheet(7))
 
 @action
 def calendar_all(*args):
-    for a in ("B4","L4","M4","O4","B13"):cell(0,a).String=""
+    for a in ("L4","M4","N4","O4"):cell(0,a).String=""
+    for a in ("B4","B5","B13","D10","F10","H10","J10"):input_cell(a).String=""
     clear_next();calc()
     calendar_view()
 
-def home(*args): doc().CurrentController.setActiveSheet(sheet(0))
+def home(*args): guide()
 def people(*args): doc().CurrentController.setActiveSheet(sheet(1))
 def schedule(*args): doc().CurrentController.setActiveSheet(sheet(2))
 def policy(*args): doc().CurrentController.setActiveSheet(sheet(3))

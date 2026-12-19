@@ -5,12 +5,12 @@ import {Workbook,SpreadsheetFile} from '@oai/artifact-tool';
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 const version=(await fs.readFile(path.join(root,'VERSION'),'utf8')).trim();
 const w=Workbook.create();
-const [guide,ui,people,schedule,policy,visits,cal,month]=['受付ガイド','氏名検索','入居者管理','日時管理','制約設定','予約管理','月間カレンダー','月間予約一覧'].map(n=>w.worksheets.add(n));
+const [guide,ui,people,schedule,policy,visits,cal,month]=['受付','氏名検索','入居者管理','日時管理','制約設定','予約管理','月間カレンダー','月間予約一覧'].map(n=>w.worksheets.add(n));
 const limits={people:507,schedule:207,policy:20,visits:3007};
 const dark='#254A59', amber='#FFF4D8', light='#E7EFF2';
 const col=(i)=>String.fromCharCode(65+i);
 const cell=(s,a,v)=>s.getRange(a).values=[[v]];
-const allFormulas={}; const f=(s,a,v)=>{(allFormulas[s.name]??={})[a]=v;if(s!==ui || !/^(?:[A-F]|[P-R])(\d+)$/.test(a) || Number(a.slice(1))<=59)s.getRange(a).formulas=[[v.replace(/\$507|\$207|\$3007/g,()=>'$37')]];};
+const allFormulas={}; const f=(s,a,v)=>{(allFormulas[s.name]??={})[a]=v;if(s===guide && /^[M-U](\d+)$/.test(a) && Number(a.slice(1))>69)return;if(s!==ui || !/^(?:[A-F]|[P-R])(\d+)$/.test(a) || Number(a.slice(1))<=59)s.getRange(a).formulas=[[v.replace(/\$507|\$207|\$3007/g,()=>'$37')]];};
 function setup(s,widths,end){
   s.showGridLines=false;
   s.getRange('A1:'+col(widths.length-1)+end).format.font={name:'Arial',size:11};
@@ -212,57 +212,83 @@ ui.getRange('A12:K13').format.rowHeight=27;ui.getRange('A4:K4').format.rowHeight
 for(const r of ['A12:B12','C12:D12','E12:F12','G12:H12','I12:K12','E13:F13','G13:H13','I13:K13']){ui.getRange(r).format.fill=light;}
 ui.getRange('A38:K38').format.fill=light;
 
-// Entry sheet: only navigation and guidance. Existing business logic stays on 氏名検索.
-setup(guide,[12,12,12,12,3,12,12,12,3,12,12,12],24);
-guide.getRange('A1:L24').format.rowHeight=21;
-function panel(addr,label,{fill='#F2F5F6',ink=dark,bold=false,size=11,border=true}={}){
- const rr=guide.getRange(addr);rr.merge();rr.values=[[label]];
- rr.format={fill,font:{name:'Arial',size,bold,color:ink},horizontalAlignment:'center',verticalAlignment:'center',wrapText:true};
+// The visible reception sheet owns all user input; the former search sheet is
+// a hidden calculation engine. No duplicated business decision formulas.
+setup(guide,[24,22,14,16,14,16,13,19,10,12,18],48);
+guide.getRange('A1:K48').format.rowHeight=23;
+function panel(addr,label,{fill='#F2F5F6',ink=dark,bold=false,size=11,border=true,align='center'}={}){
+ const rr=guide.getRange(addr);if(addr.includes(':'))rr.merge();rr.values=[[label]];
+ rr.format={fill,font:{name:'Arial',size,bold,color:ink},horizontalAlignment:align,verticalAlignment:'center',wrapText:true};
  if(border)rr.format.borders={preset:'outside',style:'thin',color:'#C4D2D7'};
 }
-function arrow(addr){panel(addr,'↓',{fill:'#FFFFFF',size:14,bold:true,border:false});}
-panel('A2:H2','面会管理 v'+version,{fill:'#FFFFFF',bold:true,size:17,border:false});
-guide.getRange('A2:L2').format.rowHeight=32;
-panel('J2:L2','DB状態',{fill:'#FFFFFF',border:false});
-panel('J3:L3','',{fill:'#F2F5F6',bold:true});
-f(guide,'J3',"='氏名検索'!B3");
-guide.getRange('J3:L3').conditionalFormats.addCustom('=$J$3="READY"',{fill:'#D9F0DC',font:{bold:true,color:'#17602B'}});
-guide.getRange('J3:L3').conditionalFormats.addCustom('=AND($J$3<>"READY",$J$3<>"DEMO")',{fill:'#FCE9E7',font:{bold:true,color:'#A12820'}});
-panel('A4:L4','何をしたいですか？',{fill:dark,ink:'#FFFFFF',bold:true,size:14});
-guide.getRange('A4:L4').format.rowHeight=30;
-for(const a of ['A5:D5','F5:H5','J5:L5'])arrow(a);
-panel('A6:D7','面会の受付・予約',{fill:'#DCE9EE',bold:true,size:14});
-panel('F6:H7','全員の予定確認',{fill:'#DCE9EE',bold:true,size:14});
-panel('J6:L7','管理設定',{fill:'#E8EAED',bold:true,size:14});
-panel('A8:D9','氏名検索を開く',{fill:'#E7EFF2',bold:true,size:13});
-panel('F8:H9','月間カレンダーを開く',{fill:'#E7EFF2',bold:true,size:13});
-panel('J8:L9','入居者管理',{fill:'#E7EFF2',bold:true,size:13});
-arrow('A10:D10');arrow('F10:H10');
-panel('A11:D12','氏名を入力し、対象者を選択');
-panel('F11:H12','今日から1か月間の全員の面会予定を確認');
-panel('J10:L11','入居者の所属・状態を更新',{fill:'#FFFFFF',border:false});
-panel('J12:L13','日時管理',{fill:'#E7EFF2',bold:true,size:13});
-arrow('A13:D13');arrow('F13:H13');
-panel('A14:D15','状態・既存予約・次回可能枠を確認');
-panel('F14:H15','カレンダーで確認・印刷');
-panel('J14:L15','営業時間・面会枠・除外日を設定',{fill:'#FFFFFF',border:false});
-arrow('A16:D16');arrow('F16:H16');
-panel('A17:D18','新規予約：希望日時・続柄・人数を選択');
-panel('F17:H18','5件超の日や全件印刷は「全件一覧」');
-panel('J16:L17','制約設定',{fill:'#E7EFF2',bold:true,size:13});
-panel('J18:L19','面会間隔・未来予約上限を設定',{fill:'#FFFFFF',border:false});
-arrow('A19:D19');
-panel('A20:D20','判定は可能？',{fill:dark,ink:'#FFFFFF',bold:true});
-panel('A21:B21','可能 ↓',{fill:'#D9F0DC',ink:'#17602B',bold:true,border:false});
-panel('C21:D21','不可 ↓',{fill:'#FFF4D8',ink:'#754B0B',bold:true,border:false});
-panel('A22:B23','予約登録',{fill:'#D9F0DC',ink:'#17602B',bold:true});
-panel('C22:D23','理由を確認し日時を再調整',{fill:'#FFF4D8',ink:'#754B0B'});
-panel('F20:H23','対象者の予約を強調したいときは氏名検索からカレンダーを開く',{fill:'#F2F5F6'});
-panel('J20:L23','編集後は各管理シートで「DB保存」',{fill:'#F2F5F6'});
-panel('A24:L24','取消・実績確定は氏名検索から対象者の予約IDを選び「状態更新」。DBがREADYでない場合は再読込。',{fill:'#FFFFFF',border:false});
-guide.getRange('A24:L24').format.rowHeight=28;
-for(const s of [ui,people,schedule,policy,visits,cal,month]){
- cell(s,'A1','受付ガイドへ');s.getRange('A1:B1').format.fill=light;s.getRange('A1:B1').format.rowHeight=23;
+const stage=(addr,t)=>panel(addr,t,{fill:dark,ink:'#FFFFFF',bold:true,size:12});
+const field=(addr,v='')=>panel(addr,v,{fill:amber,align:'left',size:12});
+const link=(addr,t)=>panel(addr,t,{fill:light,bold:true});
+const out=(addr,formula)=>{panel(addr,'',{align:'left'});f(guide,addr.split(':')[0],formula);};
+const e=a=>"'氏名検索'!"+a;
+const show=a=>'=IF('+e(a)+'="","",'+e(a)+')';
+panel('A2:H2','面会管理 v'+version,{fill:'#FFFFFF',bold:true,size:18,border:false,align:'left'});
+out('I2:K2','='+e('B3'));
+guide.getRange('A2:K2').format.rowHeight=34;
+for(const [a,t] of [['A3:B3','全員の月間予定'],['C3:D3','入居者管理'],['E3:F3','日時管理'],['G3:H3','制約設定'],['I3:K3','DB再読込']])link(a,t);
+guide.getRange('A3:K3').format.rowHeight=28;
+stage('A4','① 氏名を入力');
+field('B4:D4','山田');out('E4:G4','=IF('+e('D4')+'="","",'+e('D4')+'&" 人該当")');
+panel('H4:K4','部分入力またはリスト選択',{border:false,align:'left'});
+stage('A5','② 対象者を選択');
+field('B5:E5');link('F5:G5','選択を確定');out('H5:K5','=IF('+e('D4')+'=0,"該当なし",IF('+e('L6')+'="","候補から選択",'+e('D6')+'&"　/　"&'+e('F6')+'))');
+stage('A6:A8','③ 状態・予約を確認');
+panel('B6','状態',{bold:true});out('C6:D6',show('H6'));panel('E6','未来予約数',{bold:true});out('F6',show('B7'));panel('G6','最終面会日',{bold:true});out('H6:I6',show('D7'));
+guide.getRange('H6').setNumberFormat('yyyy-mm-dd');panel('J6:K6','過去未確定',{bold:true});
+out('B7:F7','=IF('+e('L6')+'="","",IF('+e('B7')+'=0,"既存の未来予約なし","既存予約: "&TEXT('+e('G17')+',"yyyy-mm-dd")&" "&TEXT('+e('H17')+',"hh:mm")&"～"&TEXT('+e('I17')+',"hh:mm")&IF('+e('B7')+'>1," 他 "&('+e('B7')+'-1)&" 件","")))');
+link('G7:I7','対象者カレンダー');out('J7:K7',show('F7'));
+panel('B8','次回可能枠',{bold:true});out('C8:G8',show('B5'));link('H8:K8','次回枠を検索・入力');
+stage('A9:A10','④ 希望日時・続柄・人数');
+for(const [a,t] of [['B9','日付'],['D9','開始'],['F9','終了'],['H9','続柄'],['J9','人数']])panel(a,t,{bold:true});
+field('B10',serial('2026-12-20'));field('D10',time('10:30'));field('F10',time('11:00'));field('H10','長男');field('J10',2);
+guide.getRange('B10').setNumberFormat('yyyy-mm-dd');guide.getRange('D10').setNumberFormat('[h]:mm');guide.getRange('F10').setNumberFormat('[h]:mm');
+stage('A11','⑤ 予約可否');
+out('B11:K11','=IF('+e('L6')+'="","対象者を選択してください",IF(AND('+e('L7')+'<>"",'+e('L7')+'<>"随時可（看取り）"),'+e('L7')+',IF(OR('+e('B11')+'="可能",'+e('B11')+'="可能（看取り）"),IF(AND(COUNTIF($T$40:$T$51,H10)=1,ISNUMBER(J10),J10>=1,J10=INT(J10),J10<=2147483646),'+e('B11')+',"続柄・人数を確認"),'+e('B11')+')))');
+guide.getRange('B11:K11').conditionalFormats.addCustom('=OR($B$11="可能",$B$11="可能（看取り）")',{fill:'#D9F0DC',font:{bold:true,color:'#17602B'}});
+guide.getRange('B11:K11').conditionalFormats.addCustom('=AND($B$11<>"可能",$B$11<>"可能（看取り）")',{fill:'#FFF4D8',font:{bold:true,color:'#754B0B'}});
+stage('A12','⑥ 予約登録');
+link('B12:D12','予約登録');out('E12:K12','=IF(OR(B11="可能",B11="可能（看取り）"),"入力内容を確認して登録","判定理由を確認し、必要に応じて入力を変更")');
+for(const n of [4,5,8,10,11,12])guide.getRange('A'+n+':K'+n).format.rowHeight=34;
+panel('A13:K13','既存予約がある場合：取消・実績確定',{fill:'#DBE5E8',bold:true,align:'left'});
+panel('A14','予約を選択',{bold:true});field('B14:E14');field('F14:G14','取消');link('H14:I14','状態更新');link('J14:K14','予約一覧');
+panel('A15:K15','予約済みの日時を選択して状態を変更。実績確定は面会日以降。',{border:false,align:'left'});
+panel('A17:K17','選択日の基本時間枠（候補から開始・終了を選択）',{fill:dark,ink:'#FFFFFF',bold:true,align:'left'});
+guide.getRange('A18:F18').values=[['枠番号','開始','終了','定員','判定','予約済組数']];header(guide,'A18:F18');
+for(let i=0;i<200;i++){
+ const r=40+i, dest=19+i;
+ for(const c of ['A','B','C','D','E','F']){
+   const addr=c+dest,formula=show(c+r);
+   if(i<20)f(guide,addr,formula);else (allFormulas[guide.name]??={})[addr]=formula;
+ }
+}
+guide.getRange('B19:C218').setNumberFormat('[h]:mm');
+guide.getRange('E19:E218').conditionalFormats.addCustom('=$E19="可能"',{fill:'#D9F0DC',font:{bold:true,color:'#17602B'}});
+for(let i=0;i<20;i++){
+ const r=17+i;
+ f(guide,'M'+r,'=IF('+e('L'+r)+'="","",'+e('B'+r)+'&" / "&'+e('C'+r)+'&" / "&'+e('D'+r)+'&" （候補"&'+(i+1)+'&"）")');
+}
+for(let i=0;i<200;i++){
+ const r=40+i,h='MATCH('+e('R'+r)+','+V('A')+',0)';
+ f(guide,'N'+r,'=IFERROR(IF('+e('R'+r)+'="","",TEXT(INDEX('+V('C')+','+h+'),"yyyy-mm-dd")&" "&TEXT(INDEX('+V('D')+','+h+'),"hh:mm")&"～"&TEXT(INDEX('+V('E')+','+h+'),"hh:mm")&" （予約"&'+e('R'+r)+'&"）"),"")');
+ for(const [a,b] of [['R','P'],['S','Q']])f(guide,a+r,show(b+r));
+}
+for(let i=0;i<500;i++)f(guide,'P'+(40+i),show('S'+(40+i)));
+for(let i=0;i<90;i++)f(guide,'Q'+(40+i),show('O'+(40+i)));
+guide.getRange('T40:T51').values=rel.map(x=>[x]);
+guide.getRange('U40:U59').values=Array.from({length:20},(_,i)=>[i+1]);
+guide.getRange('Q40:Q129').setNumberFormat('yyyy-mm-dd');guide.getRange('R40:S239').setNumberFormat('[h]:mm');
+for(const [a,r] of [['B4','$P$40:$P$539'],['B5','$M$17:$M$36'],['B10','$Q$40:$Q$129'],['D10','$R$40:$R$239'],['F10','$S$40:$S$239'],['H10','$T$40:$T$51'],['J10','$U$40:$U$59'],['B14','$N$40:$N$239']])dv(guide,a,r);
+guide.getRange('F14').dataValidation={rule:{type:'list',values:['取消','実施済み','来訪なし']}};
+for(const a of ['B4','B10','D10','F10','H10','J10'])f(ui,a,'=IF(\'受付\'!'+a+'="","",\'受付\'!'+a+')');
+f(ui,'B13','=IFERROR(IF(\'受付\'!B14="","",INDEX($R$40:$R$239,MATCH(\'受付\'!B14,\'受付\'!$N$40:$N$239,0))),"")');
+f(ui,'D13','=IF(\'受付\'!F14="","",\'受付\'!F14)');
+for(const s of [people,schedule,policy,visits,cal,month]){
+ cell(s,'A1','受付へ');s.getRange('A1:B1').format.fill=light;s.getRange('A1:B1').format.rowHeight=23;
 }
 
 console.log('recalculate');
@@ -272,34 +298,34 @@ console.log((await w.inspect({kind:'table',range:'月間カレンダー!A3:G15',
 console.log((await w.inspect({kind:'table',range:'月間予約一覧!A7:H12',include:'values',tableMaxRows:6,tableMaxCols:8})).ndjson);
 console.log((await w.inspect({kind:'table',range:'氏名検索!A40:F46',include:'values',tableMaxRows:7,tableMaxCols:6})).ndjson);
 console.log("error scan",(await w.inspect({kind:"match",searchTerm:"#REF!|#DIV/0!|#VALUE!|#NAME\\?|#N/A|#NUM!|#NULL!",options:{useRegex:true,maxResults:10}})).ndjson);
-for(const [s,r,n] of [[guide,'A1:L24','guide'],[ui,'A1:K22','main'],[cal,'A1:G30','calendar'],[month,'A1:H13','month-list'],[ui,'A38:K47','slots'],[people,'A1:D15','resident'],[schedule,'A1:I17','schedule'],[policy,'A1:D12','policy'],[visits,'A1:I15','reservations']]){
- const image=await w.render({sheetName:s.name,range:r,scale:1,format:'png'});await fs.writeFile(path.join(root,'../v060-'+n+'.png'),new Uint8Array(await image.arrayBuffer()));
+for(const [s,r,n] of [[guide,'A1:K24','guide'],[ui,'A1:K22','main'],[cal,'A1:G30','calendar'],[month,'A1:H13','month-list'],[ui,'A38:K47','slots'],[people,'A1:D15','resident'],[schedule,'A1:I17','schedule'],[policy,'A1:D12','policy'],[visits,'A1:I15','reservations']]){
+ const image=await w.render({sheetName:s.name,range:r,scale:1,format:'png'});await fs.writeFile(path.join(root,'../v070-'+n+'.png'),new Uint8Array(await image.arrayBuffer()));
 }
 if(process.env.VISIT_TEST_SAMPLE==='1'){
-cell(ui,'B4','佐藤');w.recalculate();console.log("single-name",ui.getRange('L6').values,ui.getRange('D6').values);
+cell(guide,'B4','佐藤');w.recalculate();console.log("single-name",ui.getRange('L6').values,ui.getRange('D6').values);
 function assertion(label,actual,expected){console.log(label,actual);if(actual!==expected)throw Error(label+": expected "+expected+" got "+actual);}
 assertion("single ID",ui.getRange('L6').values[0][0],6);
-cell(ui,'B10',serial('2026-12-20'));w.recalculate();assertion("gap",ui.getRange('B11').values[0][0],"面会間隔不足");
-cell(ui,'B10',serial('2026-12-22'));w.recalculate();assertion("available",ui.getRange('B11').values[0][0],"可能");
-cell(ui,'D10',time('11:00'));cell(ui,'F10',time('11:30'));w.recalculate();assertion("full",ui.getRange('B11').values[0][0],"満枠");
-cell(ui,'B10',serial('2026-12-25'));w.recalculate();assertion("closed",ui.getRange('B11').values[0][0],"日時除外");
-cell(ui,'B4','山田花子');w.recalculate();
+cell(guide,'B10',serial('2026-12-20'));w.recalculate();assertion("gap",ui.getRange('B11').values[0][0],"面会間隔不足");
+cell(guide,'B10',serial('2026-12-22'));w.recalculate();assertion("available",ui.getRange('B11').values[0][0],"可能");
+cell(guide,'D10',time('11:00'));cell(guide,'F10',time('11:30'));w.recalculate();assertion("full",ui.getRange('B11').values[0][0],"満枠");
+cell(guide,'B10',serial('2026-12-25'));w.recalculate();assertion("closed",ui.getRange('B11').values[0][0],"日時除外");
+cell(guide,'B4','山田花子');w.recalculate();
 assertion("selected calendar id",cal.getRange('H4').values[0][0],2);
 assertion("calendar all count selected",cal.getRange('F3').values[0][0],2);
 assertion("calendar first booking id",cal.getRange('N9').values[0][0],2);
 assertion("calendar other booking id",cal.getRange('I17').values[0][0],1);
 assertion("monthly selected id",month.getRange('J4').values[0][0],2);
 assertion("monthly other booking id",month.getRange('J9').values[0][0],1);
-cell(ui,'B4','');w.recalculate();
+cell(guide,'B4','');w.recalculate();
 assertion("calendar all count no selection",cal.getRange('F3').values[0][0],2);
 assertion("no selected id",cal.getRange('H4').values[0][0],"");
 assertion("no selected next slot",cal.getRange('D4').values[0][0],"");
 assertion("monthly all count no selection",month.getRange('F3').values[0][0],2);
-cell(ui,'B4','山田花子');w.recalculate();assertion("end-of-life",ui.getRange('L7').values[0][0],"随時可（看取り）");
-cell(ui,'B4','鈴木');w.recalculate();assertion("hospitalized",ui.getRange('L7').values[0][0],"対象者状態で不可");
-cell(ui,'B10',serial('2026-12-20'));cell(ui,'D10',time('10:30'));cell(ui,'F10',time('11:00'));
-cell(ui,'B4','山');w.recalculate();console.log("stale-search",ui.getRange('L6').values);
-cell(ui,'B4','山田');w.recalculate();
+cell(guide,'B4','山田花子');w.recalculate();assertion("end-of-life",ui.getRange('L7').values[0][0],"随時可（看取り）");
+cell(guide,'B4','鈴木');w.recalculate();assertion("hospitalized",ui.getRange('L7').values[0][0],"対象者状態で不可");
+cell(guide,'B10',serial('2026-12-20'));cell(guide,'D10',time('10:30'));cell(guide,'F10',time('11:00'));
+cell(guide,'B4','山');w.recalculate();console.log("stale-search",ui.getRange('L6').values);
+cell(guide,'B4','山田');w.recalculate();
 }
 await fs.writeFile(path.join(root,'src','formulas.json'),JSON.stringify(allFormulas,null,2));
 const output=await SpreadsheetFile.exportXlsx(w);await output.save(path.join(root,'dist','面会管理_template.xlsx'));
