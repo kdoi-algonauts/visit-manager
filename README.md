@@ -108,6 +108,7 @@ Gitには本番CSV、バックアップ、生成済みODS/XLSMを入れない。
 ### Git clone直後の試用
 
 初回のみ、db/ が存在しないことを確認して架空データをコピーする。既存の運用DBには実行しない。
+入居者サンプルは100名（ID 1〜100）。最初の6名と既存予約サンプルを維持し、山田姓2名など検索確認用の条件も維持している。既存の試用DBを100名版に更新するときは、架空データであることを確認し、UIを閉じてバックアップしてから sample_data/resident_master.csv を db/ にコピーする。
 
 ```bash
 git clone https://github.com/kdoi-algonauts/visit-manager.git

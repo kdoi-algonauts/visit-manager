@@ -19,6 +19,13 @@ class DBTests(unittest.TestCase):
         for i,rows in enumerate(self.data):
             serialized=a.validate(i,rows,ids)
             self.assertEqual(rows,[tuple(a.decode(i,j,v) for j,v in enumerate(r)) for r in serialized])
+    def test_sample_residents_for_search(self):
+        rows=self.data[0]
+        self.assertEqual(len(rows),100)
+        self.assertEqual([r[0] for r in rows],list(range(1,101)))
+        self.assertEqual(len({r[1] for r in rows}),100)
+        for needle,expected in (("山田",2),("山田太郎",1),("佐藤",1),("鈴木",1)):
+            self.assertEqual(sum(needle in r[1] for r in rows),expected)
     def test_duplicate(self):
         with self.assertRaises(ValueError):
             a.validate(0,self.data[0]+self.data[0][:1])
