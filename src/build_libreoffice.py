@@ -61,7 +61,7 @@ def configure(d):
             count+=len(data);runs+=1
     report(f"Set {count} formulas in {runs} batches",t)
     t=time.monotonic()
-    for i,span in [(1,"F8:F507"),(2,"J8:K207"),(4,"M8:T3007"),(6,"A8:J3007")]:
+    for i,span in [(1,"F8:F507"),(2,"J8:K207"),(4,"M8:U3007"),(6,"A8:J3007")]:
         sh[i].getCellRangeByName(span).fillAuto(uno.Enum("com.sun.star.sheet.FillDirection","TO_BOTTOM"),1)
     for i,span in [(1,"A8:E507"),(2,"A8:I207"),(3,"A8:C20"),(4,"A8:L3007")]:
         sh[i].getCellRangeByName(span).clearContents(23)
@@ -118,7 +118,7 @@ def configure(d):
     for a,l,f in [("A3","全員の月間予定","calendar_all"),("B3","入居者管理","people"),("C3","日時管理","schedule"),("D3","制約設定","policy"),("E3","予約一覧","reservations"),("F3","DB再読込","load_all"),("E6:F6","対象者の予定","calendar_view"),("B23:F23","予約登録","register_visit"),("B11:F11","状態更新","update_visit")]:button(7,a,l,f)
     sh[1].Columns.getByIndex(5).IsVisible=False
     for col in range(6,23):sh[7].Columns.getByIndex(col).IsVisible=False
-    for col in range(12,20):sh[4].Columns.getByIndex(col).IsVisible=False
+    for col in range(12,21):sh[4].Columns.getByIndex(col).IsVisible=False
     for col in range(7,21):sh[5].Columns.getByIndex(col).IsVisible=False
     for col in (8,9):sh[6].Columns.getByIndex(col).IsVisible=False
     for i,spans in [(7,"B4:F4 B9:F9 B10:F10 B15:F15 B16:F16 B17:F17 B18:F18 B20:F20 B21:F21"),(1,"B8:E507"),(2,"B8:I207"),(3,"B8:C20"),(5,"B3")]:

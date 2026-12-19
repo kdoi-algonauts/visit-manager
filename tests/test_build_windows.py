@@ -78,3 +78,33 @@ class WindowsBuilderTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+class CalendarExcelTests(unittest.TestCase):
+    def test_native_date_styles(self):
+        with zipfile.ZipFile(ROOT/'dist'/'面会管理_template.xlsx') as z:
+            styles=ET.fromstring(z.read('xl/styles.xml'))
+            formats={n.get('numFmtId'):n.get('formatCode') for n in styles.find('{*}numFmts')}
+            for sheet,addresses in [(1,'B13 B15 Q40'),(4,'B8'),(6,'D8 D9'),(7,'B3 D3 D4'),(8,'B3 D3 A8')]:
+                xml=ET.fromstring(z.read(f'xl/worksheets/sheet{sheet}.xml'))
+                for addr in addresses.split():
+                    c=xml.find('.//{*}c[@r="'+addr+'"]')
+                    num=styles.find('{*}cellXfs')[int(c.get('s',0))].get('numFmtId')
+                    self.assertEqual(formats.get(num),'yyyy-mm-dd',(sheet,addr))
+
+    def test_pending_key_and_note_alignment(self):
+        import json
+        f=json.loads((ROOT/'src/formulas.json').read_text())
+        self.assertIn('J8="予約済み"',f['予約管理']['U8'])
+        self.assertNotIn('実施済み',f['予約管理']['U8'])
+        for week in range(6):
+            for col in 'ABCDEFG':
+                self.assertIn('済：',f['月間カレンダー'][col+str(14+8*week)])
+                for row in range(9+8*week,14+8*week):
+                    self.assertIn('$U$8:$U$3007',f['月間カレンダー'][col+str(row)])
+        vb=(ROOT/'src/vba/Database.bas').read_text()
+        ps=(ROOT/'src/build-windows.ps1').read_text()
+        self.assertIn('Workbook_SheetSelectionChange',ps)
+        self.assertIn('M8:U3007',ps)
+        self.assertIn('U8:U3007',vb)
+        self.assertIn('keys(CStr(data(i, 21)))',vb)
+        self.assertLess(vb.index('Then sh.Unprotect',vb.index('Public Sub RefreshCalendarNotes')),vb.index('SetBookingNote booking, message'))

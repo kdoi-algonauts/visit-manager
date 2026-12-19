@@ -623,6 +623,7 @@ Public Sub CalendarChanged()
     wasBusy = autoBusy
     autoBusy = True
     On Error GoTo Finally
+    W(6).Range("B3").NumberFormat = "yyyy-mm-dd"
     If Not ValidCalendarStart(W(6).Range("B3").Value2) Then
         W(6).Range("B3").Formula = "=TODAY()"
         MsgBox "表示開始日が範囲外です。", vbExclamation
@@ -638,56 +639,107 @@ Public Sub ShowCalendar()
     RefreshCalendarNotes
 End Sub
 
-Public Sub RefreshCalendarNotes()
-    Dim sh As Worksheet, data As Variant, keys As Object, v As Variant, i As Long, weekIndex As Long, col As Long, j As Long, row As Long
-    Dim key As String, message As String, booking As Range, note As Comment
-    If calendarNotesBusy Then Exit Sub
-    calendarNotesBusy = True
-    On Error GoTo Finally
-    Set sh = W(6)
-    Set keys = CreateObject("Scripting.Dictionary")
-    If loaded Then
-        Application.Calculate
-        data = W(5).Range("A8:N" & LastRow(5)).Value2
-        For i = 1 To UBound(data, 1)
-            If IsNumeric(data(i, 14)) Then
-                If CDbl(data(i, 14)) > 0 Then keys(CStr(data(i, 14))) = i
+Private Function VisitDetails(ByVal relation As Variant, ByVal visitors As Variant) As String
+    VisitDetails = "続柄：" & CStr(relation) & vbLf & "人数：" & CStr(visitors) & " 人"
+End Function
+
+Public Sub CalendarSelection(ByVal target As Range)
+    Dim weekStart As Long, position As Long, day As Variant, hit As Variant, info As String
+    If Not loaded Or calendarNotesBusy Then Exit Sub
+    On Error GoTo Failed
+    info = "予約セルを選択すると続柄と人数を表示します。橙色は要確認。済の詳細は全件一覧へ。"
+    If target.CountLarge = 1 And target.Column <= 7 And target.Row >= 9 And target.Row <= 53 Then
+        weekStart = 7 + 8 * ((target.Row - 7) \ 8)
+        position = target.Row - weekStart - 1
+        If position >= 1 And position <= 5 And target.Value2 <> "" Then
+            day = W(6).Cells(weekStart, target.Column).Value2
+            hit = Application.Match(CDbl(day) * 10000# + position, W(5).Range("U8:U3007"), 0)
+            If Not IsError(hit) Then
+                info = Format$(day, "m/d") & "  " & target.Value2 & "    " & Replace(VisitDetails(W(5).Cells(hit + 7, 8).Value2, W(5).Cells(hit + 7, 9).Value2), vbLf, "    ")
             End If
-        Next
+        End If
     End If
-    For weekIndex = 0 To 5
-        row = 7 + 8 * weekIndex
+    W(6).Range("A5").Value2 = info
+    Exit Sub
+Failed:
+    W(6).Range("A5").Value2 = "詳細は全件一覧で確認してください。"
+End Sub
+
+Private Sub SetBookingNote(ByVal booking As Range, ByVal message As String)
+    Dim memo As Comment
+    Set memo = booking.Comment
+    If Len(message) = 0 Then
+        If Not memo Is Nothing Then memo.Delete
+        Exit Sub
+    End If
+    If memo Is Nothing Then
+        Set memo = booking.AddComment(message)
+    ElseIf memo.Text <> message Then
+        memo.Text Text:=message
+    End If
+    memo.Visible = False
+    memo.Shape.Width = 145
+    memo.Shape.Height = 56
+End Sub
+
+Public Sub RefreshCalendarNotes()
+    Dim sh As Worksheet, data As Variant, keys As Object, day As Variant, i As Long, weekStart As Long, col As Long, j As Long
+    Dim key As String, message As String, booking As Range, wasProtected As Boolean, failedCount As Long, reason As String
+    If calendarNotesBusy Or Not loaded Then Exit Sub
+    calendarNotesBusy = True
+    On Error GoTo Failed
+    Set sh = W(6)
+    Application.Calculate
+    Set keys = CreateObject("Scripting.Dictionary")
+    data = W(5).Range("A8:U" & LastRow(5)).Value2
+    For i = 1 To UBound(data, 1)
+        If IsNumeric(data(i, 21)) Then
+            If data(i, 21) > 0 Then keys(CStr(data(i, 21))) = VisitDetails(data(i, 8), data(i, 9))
+        End If
+    Next
+    wasProtected = sh.ProtectContents Or sh.ProtectDrawingObjects
+    If wasProtected Then sh.Unprotect
+    For weekStart = 7 To 47 Step 8
         For col = 1 To 7
-            v = sh.Cells(row, col).Value2
+            day = sh.Cells(weekStart, col).Value2
             For j = 1 To 5
-                Set booking = sh.Cells(row + 1 + j, col)
+                Set booking = sh.Cells(weekStart + 1 + j, col)
                 message = ""
-                If IsNumeric(v) And booking.Value2 <> "" Then
-                    key = CStr(CDbl(v) * 10000 + j)
-                    If keys.Exists(key) Then
-                        i = keys(key)
-                        message = "続柄：" & data(i, 8) & vbLf & "人数：" & data(i, 9) & " 人"
-                    End If
+                If IsNumeric(day) And booking.Value2 <> "" Then
+                    key = CStr(CDbl(day) * 10000# + j)
+                    If keys.Exists(key) Then message = keys(key)
                 End If
-                Set note = booking.Comment
-                If Not note Is Nothing Then
-                    If note.Text <> message Then
-                        note.Delete
-                        Set note = Nothing
-                    End If
+                On Error Resume Next
+                Err.Clear
+                SetBookingNote booking, message
+                If Err.Number <> 0 Then
+                    failedCount = failedCount + 1
+                    Debug.Print booking.Address, Err.Description
+                    Err.Clear
                 End If
-                If Len(message) > 0 And note Is Nothing Then
-                    Set note = booking.AddComment(message)
-                    note.Visible = False
-                    note.Shape.Width = 145
-                    note.Shape.Height = 56
-                End If
+                On Error GoTo Failed
             Next
         Next
     Next
-Finally:
-    If Err.Number <> 0 Then Debug.Print "Calendar note refresh: " & Err.Description
+    GoTo Finish
+Failed:
+    reason = Err.Description
+    Resume Finish
+Finish:
+    On Error Resume Next
+    If wasProtected Then
+        Err.Clear
+        sh.Protect UserInterfaceOnly:=True
+        If Err.Number <> 0 Then MsgBox "カレンダーの再保護に失敗しました。" & Err.Description, vbExclamation
+    End If
     calendarNotesBusy = False
+    If failedCount > 0 Or Len(reason) > 0 Then
+        sh.Range("A5").Value2 = "メモの更新に失敗しました。予約セルを選択するか全件一覧で確認してください。"
+    ElseIf ActiveSheet Is sh Then
+        CalendarSelection ActiveCell
+    Else
+        CalendarSelection sh.Range("B3")
+    End If
 End Sub
 Public Sub ShowMonthlyList()
     W(7).Activate
@@ -703,6 +755,7 @@ End Sub
 Private Sub SetNext(ByVal message As String)
     W(1).Range("L5").Value2 = W(1).Range("L6").Value2
     W(1).Range("M5").Value2 = W(1).Range("B4").Value2
+    W(1).Range("N5").NumberFormat = "@"
     W(1).Range("N5").Value2 = message
     Application.Calculate
 End Sub
@@ -824,6 +877,7 @@ Private Function EnforceMinimumDate(ByVal showError As Boolean) As Boolean
     Dim v As Variant, minimum As Double, maximum As Double, valid As Boolean
     Application.Calculate
     If W(8).Range("V7").Value2 <> 1 Then Exit Function
+    W(8).Range(VisitDateCell).NumberFormat = "yyyy-mm-dd"
     v = W(8).Range(VisitDateCell).Value2
     If IsEmpty(v) Then Exit Function
     If Not IsError(v) Then

@@ -722,9 +722,9 @@ def reservations(*args): doc().CurrentController.setActiveSheet(sheet(4))
 
 def calendar_note_plan(calendar, reservations):
     """Use exactly the same day/rank key as the calendar formula (not a name).
-    Calendar is A7:G54; reservation rows are A:N including computed key N.
+    Calendar is A7:G54; reservation rows are A:U including pending-only key U.
     """
-    by_key={int(r[13]):r for r in reservations if isinstance(r[13],(float,int)) and r[13]>0}
+    by_key={int(r[20]):r for r in reservations if isinstance(r[20],(float,int)) and r[20]>0}
     result={}
     for week in range(6):
         base=week*8
@@ -753,7 +753,7 @@ def refresh_calendar_notes(*args):
             if cell(0,"B3").String=="READY":
                 calc()
                 plan=calendar_note_plan(s.getCellRangeByName("A7:G54").getDataArray(),
-                    sheet(4).getCellRangeByPosition(0,7,13,6+LIMITS[3]).getDataArray())
+                    sheet(4).getCellRangeByPosition(0,7,20,6+LIMITS[3]).getDataArray())
             for i in range(annotations.getCount()-1,-1,-1):
                 note=annotations.getByIndex(i);pos=note.getPosition()
                 if 0<=pos.Column<7 and 8<=pos.Row<=52 and 2<=(pos.Row-6)%8<=6:
