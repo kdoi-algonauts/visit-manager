@@ -11,15 +11,61 @@ def prop(k,v):
     p=uno.createUnoStruct("com.sun.star.beans.PropertyValue");p.Name=k;p.Value=v;return p
 def uri(fn):
     return "vnd.sun.star.script:lo_adapter.py$"+fn+"?language=Python&location=document"
+def report(label, started):
+    print(f"{label}: {time.monotonic()-started:.2f}s", flush=True)
+
+def formula_runs(formulas):
+    """Yield contiguous vertical runs; never overwrite gaps or non-formula cells."""
+    columns={}
+    for addr,f in formulas.items():
+        m=re.fullmatch(r"([A-Z]+)([1-9][0-9]*)",addr)
+        if not m:raise ValueError("Invalid formula address: "+addr)
+        col,row=m.group(1),int(m.group(2))
+        converted=re.sub(r"'([^']+)'!",r"'\1'.",f).replace(",",";")
+        columns.setdefault(col,[]).append((row,converted))
+    for col,entries in columns.items():
+        start=last=None;values=[]
+        for row,f in sorted(entries):
+            if last is not None and row!=last+1:
+                yield f"{col}{start}:{col}{last}",tuple(values)
+                start=None;values=[]
+            if start is None:start=row
+            values.append((f,));last=row
+        if values:yield f"{col}{start}:{col}{last}",tuple(values)
+
 def build(d):
+    started=time.monotonic()
+    d.lockControllers()
+    try:
+        d.enableAutomaticCalculation(False)
+        configure(d)
+        t=time.monotonic()
+        d.calculateAll()
+        report("Full calculation",t)
+    finally:
+        try:d.enableAutomaticCalculation(True)
+        finally:d.unlockControllers()
+    t=time.monotonic()
+    d.storeAsURL(uno.systemPathToFileUrl(str(OUT)),(prop("FilterName","calc8"),prop("Overwrite",True)))
+    report("Save ODS",t)
+    report("Configure + calculate + save",started)
+
+def configure(d):
     sh=[d.Sheets.getByName(name) for name in SHEET_NAMES]
+    t=time.monotonic();count=runs=0
     for name,fs in json.loads((ROOT/"src/formulas.json").read_text()).items():
-        for addr,f in fs.items():
-            d.Sheets.getByName(name).getCellRangeByName(addr).Formula=re.sub(r"'([^']+)'!",r"'\1'.",f).replace(",",";")
+        s=d.Sheets.getByName(name)
+        for span,data in formula_runs(fs):
+            s.getCellRangeByName(span).setFormulaArray(data)
+            count+=len(data);runs+=1
+    report(f"Set {count} formulas in {runs} batches",t)
+    t=time.monotonic()
     for i,span in [(1,"E8:E507"),(2,"J8:K207"),(4,"J8:P3007"),(6,"A8:J3007")]:
         sh[i].getCellRangeByName(span).fillAuto(uno.Enum("com.sun.star.sheet.FillDirection","TO_BOTTOM"),1)
     for i,span in [(1,"A8:D507"),(2,"A8:I207"),(3,"A8:C20"),(4,"A8:I3007")]:
         sh[i].getCellRangeByName(span).clearContents(23)
+    report("Expand formula ranges and clear DB cells",t)
+    t=time.monotonic()
     sh[0].getCellRangeByName("B3").String="NOT LOADED"
     for a in "L4 M4 N4 L5 M5 N5 O4 P5 Q5 R5".split(): sh[0].getCellRangeByName(a).String=""
     for a in "B4 B9 B16 B17 B18 B20 B21".split(): sh[7].getCellRangeByName(a).String=""
@@ -89,8 +135,7 @@ def build(d):
     d.CurrentController.setActiveSheet(sh[7]);sh[0].IsVisible=False
     try:d.CurrentController.ZoomValue=100
     except Exception:pass
-    d.calculateAll()
-    d.storeAsURL(uno.systemPathToFileUrl(str(OUT)),(prop("FilterName","calc8"),prop("Overwrite",True)))
+    report("Configure UI, events and protection",t)
 def embed():
     ns="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0"
     ET.register_namespace("manifest",ns)
@@ -107,6 +152,7 @@ def embed():
         z.write(ROOT/"src/lo_adapter.py","Scripts/python/lo_adapter.py",compress_type=zipfile.ZIP_DEFLATED)
     os.replace(tmp,OUT)
 def main():
+    started=time.monotonic()
     with tempfile.TemporaryDirectory() as t:
         name="visit"+str(os.getpid())
         template=Path(t)/"template.xlsx"
@@ -120,11 +166,16 @@ def main():
                 except Exception:time.sleep(.25)
             else: raise RuntimeError("LibreOffice UNO connection failed")
             desktop=ctx.ServiceManager.createInstanceWithContext("com.sun.star.frame.Desktop",ctx)
+            report("Start LibreOffice / connect UNO",started)
+            phase=time.monotonic()
             d=desktop.loadComponentFromURL(uno.systemPathToFileUrl(str(template)),"_blank",0,(prop("Hidden",True),prop("MacroExecutionMode",0)))
             if d is None:raise RuntimeError("Could not open template")
+            report("Load template",phase)
             build(d)
+            phase=time.monotonic()
             d.close(True);d=None;embed()
-            print("Built",OUT)
+            report("Close and embed macro",phase)
+            print("Built",OUT,flush=True)
         finally:
             if d is not None:
                 try:d.close(True)
@@ -136,5 +187,6 @@ def main():
                 except Exception:pass
             p.terminate()
             try:p.wait(5)
-            except subprocess.TimeoutExpired:p.kill()
+            except subprocess.TimeoutExpired:p.kill();p.wait()
+    report("Total build",started)
 if __name__=="__main__":main()

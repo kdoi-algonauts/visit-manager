@@ -40,7 +40,7 @@ UTF-8 BOM CSV。db/は架空データの実行用コピー、sample_data/は開�
 Gitには src/、schema/、tests/、sample_data/、README.md を管理。生成された実行用ODS/XLSMと実データはGit管理しない。ただし、clone直後にビルドできるよう架空データのみの生成用テンプレート dist/面会管理_template.xlsx は同梱する。
 1. 開発者：artifact-toolが利用できるNode環境で node src/build.mjs を実行し、デモxlsx・判定式JSONを再生成。
 2. Windows Excel版：PowerShellで ./src/build-windows.ps1（既存出力を置換する場合のみ -Force）。
-3. Calc版：UNOが使用できるPythonで /usr/bin/python3 src/build_libreoffice.py。
+3. Calc版：UNOが使用できるPythonで /usr/bin/python3 src/build_libreoffice.py。工程別の所要時間（ファイル読込、数式設定、範囲展開、UI、再計算、保存、マクロ埋込、合計）を表示する。
 4. 生成された面会管理.xlsmまたは面会管理.odsとdb/を同階層に置く。一つの運用環境では一種類のUIを共有して使う。実データをデモCSVで上書きしない。
 5. 使用者は生成済みUIだけを開く。DB読込状態がREADYであることを確認。
 
