@@ -14,7 +14,7 @@ try {
     $module = $project.VBComponents.Add(1)
     $module.Name = 'Database'
     $module.CodeModule.AddFromString([IO.File]::ReadAllText((Join-Path $PSScriptRoot 'vba\Database.bas'), [Text.Encoding]::UTF8))
-    $project.VBComponents.Item($book.CodeName).CodeModule.AddFromString("Private Sub Workbook_Open()`r`n    ShowGuide`r`n    LoadAll`r`nEnd Sub`r`nPrivate Sub Workbook_BeforeClose(Cancel As Boolean)`r`n    BackupNow`r`nEnd Sub`r`nPrivate Sub Workbook_SheetActivate(ByVal Sh As Object)`r`n    If Sh.Name = `"月間カレンダー`" Then RefreshCalendarNotes`r`nEnd Sub`r`nPrivate Sub Workbook_SheetBeforeDoubleClick(ByVal Sh As Object, ByVal Target As Range, Cancel As Boolean)`r`n    If Sh.Name = `"本日の予定`" And Target.CountLarge = 1 And Target.Row >= 8 And (Target.Column = 10 Or Target.Column = 11) Then`r`n        Cancel = True`r`n        TodayChoose Target.Row, Target.Column`r`n    End If`r`nEnd Sub`r`nPrivate Sub Workbook_SheetChange(ByVal Sh As Object, ByVal Target As Range)`r`n    If Sh.Name = `"受付`" Then`r`n        If Not Intersect(Target, Sh.Range(`"B4:F23`")) Is Nothing Then HomeChanged`r`n    End If`r`nEnd Sub")
+    $project.VBComponents.Item($book.CodeName).CodeModule.AddFromString("Private Sub Workbook_Open()`r`n    ShowGuide`r`n    LoadAll`r`nEnd Sub`r`nPrivate Sub Workbook_BeforeClose(Cancel As Boolean)`r`n    BackupNow`r`nEnd Sub`r`nPrivate Sub Workbook_SheetActivate(ByVal Sh As Object)`r`n    If Sh.Name = `"月間カレンダー`" Then RefreshCalendarNotes`r`nEnd Sub`r`nPrivate Sub Workbook_SheetBeforeDoubleClick(ByVal Sh As Object, ByVal Target As Range, Cancel As Boolean)`r`n    If Sh.Name = `"本日の予定`" And Target.CountLarge = 1 And Target.Row >= 8 And (Target.Column = 10 Or Target.Column = 11) Then`r`n        Cancel = True`r`n        TodayChoose Target.Row, Target.Column`r`n    End If`r`nEnd Sub`r`nPrivate Sub Workbook_SheetChange(ByVal Sh As Object, ByVal Target As Range)`r`n    If Sh.Name = `"受付`" Then`r`n        If Not Intersect(Target, Sh.Range(`"B4:F23`")) Is Nothing Then HomeChanged`r`n    ElseIf Sh.Name = `"月間カレンダー`" Then`r`n        If Not Intersect(Target, Sh.Range(`"B3`")) Is Nothing Then CalendarChanged`r`n    End If`r`nEnd Sub")
     $home = $book.Worksheets.Item('氏名検索')
     $people = $book.Worksheets.Item('入居者管理')
     $schedule = $book.Worksheets.Item('日時管理')
@@ -55,7 +55,7 @@ try {
     $home.Range('B3').Value2 = 'NOT LOADED'
     $home.Range('L4:N4,L5:N5,O4,P5:R5').ClearContents()
     $guide.Range('B4:F4,B9:F9,B16:F18,B20:F21').ClearContents()
-    $guide.Range('B15').Formula = '=TODAY()'
+    $guide.Range('B15').ClearContents()
     function Add-Button($sheet, $address, $caption, $action) {
         $range = $sheet.Range($address)
         $btn = $sheet.Buttons().Add($range.Left + 1, $range.Top + 1, $range.Width - 2, $range.Height - 2)
@@ -71,7 +71,9 @@ try {
     Add-Button $policy 'D4' '戻る' 'ShowHome'
     $reservations.Range('B4:C4').ClearContents()
     Add-Button $reservations 'D4' '戻る' 'ShowHome'
-    $cal.Range("A5").Value2 = "予約セルのメモに続柄・人数。1日5件を超える場合は全件一覧へ。"
+    Add-Button $cal 'C1' '前月' 'CalendarPrevious'
+    Add-Button $cal 'D1' '今日に戻る' 'CalendarToday'
+    Add-Button $cal 'E1' '翌月' 'CalendarNext'
     Add-Button $cal 'G3' '氏名検索へ' 'ShowHome'
     Add-Button $cal 'G4' '全件一覧' 'ShowMonthlyList'
     Add-Button $month 'H3' 'カレンダーへ' 'ShowCalendar'
@@ -80,7 +82,7 @@ try {
         @('A3','全員の月間予定','ShowAllCalendar'), @('B3','入居者管理','ShowPeople'),
         @('C3','日時管理','ShowSchedule'), @('D3','制約設定','ShowPolicy'),
         @('E3','予約一覧','ShowVisits'), @('F3','DB再読込','ReloadAll'),
-        @('E6:F6','対象者の予定','ShowCalendar'), @('E13:F13','最短日を入力','NextAvailable'),
+        @('E6:F6','対象者の予定','ShowCalendar'),
         @('B23:F23','予約登録','RegisterVisit'), @('B11:F11','状態更新','UpdateVisitStatus'))) {
         Add-Button $guide $entry[0] $entry[1] $entry[2]
     }
@@ -111,6 +113,7 @@ try {
         $cal.PageSetup.PrintArea = '$A$1:$G$54'; $cal.PageSetup.Orientation = 2; $cal.PageSetup.PaperSize = 8; $cal.PageSetup.Zoom = $false; $cal.PageSetup.FitToPagesWide = 1; $cal.PageSetup.FitToPagesTall = 1
         $month.PageSetup.PrintArea = '$A$1:$H$7'; $month.PageSetup.Orientation = 2; $month.PageSetup.Zoom = $false; $month.PageSetup.FitToPagesWide = 1; $month.PageSetup.FitToPagesTall = $false; $month.PageSetup.PrintTitleRows = '$7:$7'
     } catch { Write-Warning 'Check printer / page setup manually.' }
+    $cal.Range('B3').Locked = $false
     $guide.Range('B4:F4,B9:F9,B10:F10,B15:F18,B20:F21').Locked = $false
     $people.Range('B8:E507').Locked = $false
     $schedule.Range('B8:I207').Locked = $false

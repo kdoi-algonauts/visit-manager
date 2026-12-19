@@ -3,7 +3,7 @@ import json, pathlib, re, unittest
 F=json.loads((pathlib.Path(__file__).resolve().parents[1]/"src/formulas.json").read_text())
 class CalendarTests(unittest.TestCase):
     def test_horizon(self):
-        self.assertEqual(F["氏名検索"]["U5"],"=EDATE(TODAY(),1)")
+        self.assertEqual(F["氏名検索"]["U5"],"=EDATE('月間カレンダー'!$B$3,1)")
         self.assertIn("$U$5", F["月間カレンダー"]["D3"])
         self.assertIn("$U$5", F["予約管理"]["N8"])
     def test_ranking_tie_uses_relative_row(self):

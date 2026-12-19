@@ -28,7 +28,7 @@ class Region:
 class NextTests(unittest.TestCase):
     def run_search(self,reason="",available=True,horizon_offset=2,apply=True):
         today=a.date_serial(date.today())
-        cells={k:Cell(v) for k,v in {"U5":today+30,"L6":6,"B4":"佐藤","H7":today+horizon_offset,"L7":reason,"B10":"=TODAY()","SLOT":"", "W41":"09:36～10:48","B11":"可能","L5":"","M5":"","N5":""}.items()}
+        cells={k:Cell(v) for k,v in {"U6":today+29,"L6":6,"B4":"佐藤","H7":today+horizon_offset,"L7":reason,"B10":"=TODAY()","SLOT":"", "W41":"09:36～10:48","B11":"可能","L5":"","M5":"","N5":""}.items()}
         checked=[]
         def get_rows():
             day=cells["B10"].Value;checked.append(day)
@@ -59,5 +59,5 @@ class NextTests(unittest.TestCase):
         c,days,today=self.run_search(available=False)
         self.assertEqual(days,list(range(today+2,today+30)))
         self.assertEqual(c["B10"].Formula,"=TODAY()")
-        self.assertEqual(c["N5"].String,"1か月以内に予約可能日なし")
+        self.assertEqual(c["N5"].String,"探索範囲（最大30日）に空きなし")
 if __name__=="__main__":unittest.main()
