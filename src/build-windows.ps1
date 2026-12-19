@@ -11,11 +11,12 @@ try {
     $excel.ScreenUpdating = $false; $excel.EnableEvents = $false
     $book = $excel.Workbooks.Open($template)
     $project = $book.VBProject
+    if ($null -eq $project) { throw "Cannot access VBA project. In Excel Trust Center, enable Trust access to the VBA project object model for this build, then close Excel and retry." }
     $module = $project.VBComponents.Add(1)
     $module.Name = 'Database'
     $module.CodeModule.AddFromString([IO.File]::ReadAllText((Join-Path $PSScriptRoot 'vba\Database.bas'), [Text.Encoding]::UTF8))
     $project.VBComponents.Item($book.CodeName).CodeModule.AddFromString("Private Sub Workbook_Open()`r`n    ShowGuide`r`n    LoadAll`r`nEnd Sub`r`nPrivate Sub Workbook_BeforeClose(Cancel As Boolean)`r`n    BackupNow`r`nEnd Sub`r`nPrivate Sub Workbook_SheetActivate(ByVal Sh As Object)`r`n    If Sh.Name = `"月間カレンダー`" Then RefreshCalendarNotes`r`nEnd Sub`r`nPrivate Sub Workbook_SheetBeforeDoubleClick(ByVal Sh As Object, ByVal Target As Range, Cancel As Boolean)`r`n    If Sh.Name = `"本日の予定`" And Target.CountLarge = 1 And Target.Row >= 8 And (Target.Column = 10 Or Target.Column = 11) Then`r`n        Cancel = True`r`n        TodayChoose Target.Row, Target.Column`r`n    End If`r`nEnd Sub`r`nPrivate Sub Workbook_SheetChange(ByVal Sh As Object, ByVal Target As Range)`r`n    If Sh.Name = `"受付`" Then`r`n        If Not Intersect(Target, Sh.Range(`"B4:F23`")) Is Nothing Then HomeChanged`r`n    ElseIf Sh.Name = `"月間カレンダー`" Then`r`n        If Not Intersect(Target, Sh.Range(`"B3`")) Is Nothing Then CalendarChanged`r`n    End If`r`nEnd Sub")
-    $home = $book.Worksheets.Item('氏名検索')
+    $homeSheet = $book.Worksheets.Item('氏名検索')
     $people = $book.Worksheets.Item('入居者管理')
     $schedule = $book.Worksheets.Item('日時管理')
     $policy = $book.Worksheets.Item('制約設定')
@@ -52,8 +53,8 @@ try {
     $schedule.Range('A8:I207').ClearContents()
     $policy.Range('A8:C20').ClearContents()
     $reservations.Range('A8:J3007').ClearContents()
-    $home.Range('B3').Value2 = 'NOT LOADED'
-    $home.Range('L4:N4,L5:N5,O4,P5:R5').ClearContents()
+    $homeSheet.Range('B3').Value2 = 'NOT LOADED'
+    $homeSheet.Range('L4:N4,L5:N5,O4,P5:R5').ClearContents()
     $guide.Range('B4:F4,B9:F9,B16:F18,B20:F21').ClearContents()
     $guide.Range('B15').ClearContents()
     function Add-Button($sheet, $address, $caption, $action) {
@@ -118,7 +119,7 @@ try {
     $people.Range('B8:E507').Locked = $false
     $schedule.Range('B8:I207').Locked = $false
     $policy.Range('B8:C20').Locked = $false
-    $home.Range('L:U').EntireColumn.Hidden = $true
+    $homeSheet.Range('L:U').EntireColumn.Hidden = $true
     $schedule.Range('L:N').EntireColumn.Hidden = $true
     $policy.Range('E:G').EntireColumn.Hidden = $true
     foreach($entry in @(@($guide,'B4'),@($guide,'B15'),@($guide,'B17'),@($guide,'B18'),@($guide,'B21'),@($schedule,'B8:B207'),@($schedule,'D8:E207'),@($schedule,'H8:H207'))) {
@@ -137,9 +138,9 @@ try {
     $guide.Range("X:X").EntireColumn.Hidden = $true
     $guide.Range("A26:F26").Merge()
     $guide.Range("A26").Formula = '=IF(COUNTA(''予約管理''!A8:A3007)>=2400,"予約DBが80%以上です。管理者へ連絡してください。","")'
-    foreach($sheet in @($home,$people,$schedule,$policy,$reservations,$cal,$month,$guide,$today)) {$sheet.Protect()}
+    foreach($sheet in @($homeSheet,$people,$schedule,$policy,$reservations,$cal,$month,$guide,$today)) {$sheet.Protect()}
     $guide.Activate()
-    $home.Visible = 0
+    $homeSheet.Visible = 0
     $excel.ActiveWindow.Zoom = 100
     $excel.Calculation = -4105; $excel.CalculateFull(); $excel.EnableEvents = $true
     $book.SaveAs($output,52); $book.Close($false); $book = $null
