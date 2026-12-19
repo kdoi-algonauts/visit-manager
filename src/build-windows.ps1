@@ -22,6 +22,8 @@ try {
     $cal = $book.Worksheets.Item('月間カレンダー')
     $month = $book.Worksheets.Item('月間予約一覧')
     $guide = $book.Worksheets.Item('受付')
+    $today = $book.Worksheets.Add([Type]::Missing, $guide)
+    $today.Name = "本日の予定"
     $formulas = Get-Content -Raw -Encoding UTF8 (Join-Path $PSScriptRoot 'formulas.json') | ConvertFrom-Json
     foreach($sheetEntry in $formulas.PSObject.Properties) {
         $target = $book.Worksheets.Item($sheetEntry.Name)
@@ -68,6 +70,22 @@ try {
         @('B23:F23','予約登録','RegisterVisit'), @('B11:F11','状態更新','UpdateVisitStatus'))) {
         Add-Button $guide $entry[0] $entry[1] $entry[2]
     }
+    $today.Range("A2").Value2 = "本日の予定・過去未確定"
+    $today.Range("A5").Value2 = "予約行を選択して実績を更新してください。"
+    $headers = @("予約ID","日付","開始","終了","氏名","所属","続柄","人数","状態")
+    for ($j=0;$j -lt $headers.Length;$j++) {$today.Cells.Item(7,$j+1).Value2=$headers[$j]}
+    $today.Range("A7:I7").Interior.Color = 5851685
+    $today.Range("A7:I7").Font.Color = 16777215
+    $today.Range("A:I").ColumnWidth = 15
+    $today.Range("E:E").ColumnWidth = 25
+    $today.Range("B8:B3007").NumberFormat = "yyyy-mm-dd"
+    $today.Range("C8:D3007").NumberFormat = "hh:mm"
+    Add-Button $today "A3:B3" "受付へ" "ShowGuide"
+    Add-Button $today "C3:E3" "実施済み" "TodayCompleted"
+    Add-Button $today "F3:H3" "来訪なし" "TodayNoShow"
+    Add-Button $guide "A1:B1" "本日の予定" "ShowToday"
+    $guide.Range("C1:F1").Merge()
+    $guide.Range("C1").Formula = '=IF(''氏名検索''!$B$3<>"READY","DB未読込・登録不可",IF(COUNTIFS(''予約管理''!$D$8:$D$3007,"<"&TODAY(),''予約管理''!$J$8:$J$3007,"予約済み")>0,"過去未確定あり（本日の予定）",""))'
     $people.Range('F:F').EntireColumn.Hidden = $true
     $guide.Range('G:W').EntireColumn.Hidden = $true
     $reservations.Range('K:Q').EntireColumn.Hidden = $true
@@ -93,7 +111,7 @@ try {
     $guide.Range("A24").Value2 = "バックアップ"
     $guide.Range("B24:F24").Merge()
     $guide.Range("B24").Value2 = "未出力"
-    foreach($sheet in @($home,$people,$schedule,$policy,$reservations,$cal,$month,$guide)) {$sheet.Protect()}
+    foreach($sheet in @($home,$people,$schedule,$policy,$reservations,$cal,$month,$guide,$today)) {$sheet.Protect()}
     $guide.Activate()
     $home.Visible = 0
     $excel.ActiveWindow.Zoom = 100

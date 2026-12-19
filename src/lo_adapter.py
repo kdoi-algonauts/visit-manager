@@ -13,7 +13,7 @@ from pathlib import Path
 import tempfile
 import uno
 
-SHEET_NAMES = ("氏名検索","入居者管理","日時管理","制約設定","予約管理","月間カレンダー","月間予約一覧","受付")
+SHEET_NAMES = ("氏名検索","入居者管理","日時管理","制約設定","予約管理","月間カレンダー","月間予約一覧","受付","本日の予定")
 NAMES = ("resident_master", "visit_schedule", "visit_policy", "visit_reservations")
 HEADERS = (
     ("id","name","name_romaji","affiliation","status"),
@@ -596,4 +596,51 @@ def month_view(*args):
     except Exception as exc:
         notify("印刷範囲の更新に失敗しました。印刷範囲を確認してください: "+str(exc),True)
 
-g_exportedScripts=(close_app,open_app,guide,calendar_all,home_changed,next_available,load_all,save_current,add_current,register_visit,update_visit,home,people,schedule,policy,reservations,calendar_view,month_view)
+
+def daily_rows(rows, now):
+    """Today's live visits plus all overdue booked records, sorted by time."""
+    today=date_serial(now.date())
+    names={r[0]:r[1] for r in rows[0]}
+    return sorted([(r[0],r[3],r[4],r[5],names[r[1]],r[6],r[7],r[8],r[9])
+                   for r in rows[3] if (r[3]==today and r[9] in ("予約済み","実施済み","来訪なし"))
+                   or (r[3]<today and r[9]=="予約済み")],key=lambda r:(r[1],r[2],r[0]))
+
+def render_today():
+    if cell(0,"B3").String!="READY":raise ValueError("DBを読み込んでください。")
+    s=sheet(8)
+    data=daily_rows([raw_rows(0),[],[],raw_rows(3)],datetime.now())
+    rng=s.getCellRangeByPosition(0,7,8,6+LIMITS[3]);rng.clearContents(23)
+    if data:s.getCellRangeByPosition(0,7,8,6+len(data)).setDataArray(tuple(data))
+    current=date_serial(date.today())
+    overdue=sum(r[1]<current and r[8]=="予約済み" for r in data)
+    s.getCellRangeByName("A4").String=f"本日 {sum(r[1]==current for r in data)} 件 / 過去未確定 {overdue} 件"
+    doc().CurrentController.setActiveSheet(s)
+
+@action
+def today_view(*args):render_today()
+
+def direct_status(target):
+    guard();ensure_saved()
+    selection=doc().CurrentController.getSelection()
+    row=selection.getRangeAddress().StartRow
+    if row<7 or row>=7+LIMITS[3]:raise ValueError("対象の予約行を選択してください。")
+    rid=positive(sheet(8).getCellByPosition(0,row).Value)
+    rows=raw_rows(3);new=list(rows)
+    for i,r in enumerate(rows):
+        if r[0]!=rid:continue
+        if r[9]!="予約済み":raise ValueError("予約済みだけを更新できます。")
+        if r[3]>date_serial(date.today()):raise ValueError("未来予約は実績確定できません。")
+        if not confirm(f"{r[2]} / {(EPOCH+timedelta(days=r[3])).isoformat()} {fmt_time(r[4])} を {target} に変更しますか？"):return
+        new[i]=r[:9]+(target,)
+        try:put(3,new);write(3)
+        except Exception:put(3,rows);raise
+        refresh_next();render_today();notify("実績更新完了");return
+    raise ValueError("予約ID不明")
+
+@action
+def today_completed(*args):direct_status("実施済み")
+
+@action
+def today_no_show(*args):direct_status("来訪なし")
+
+g_exportedScripts=(today_view,today_completed,today_no_show,close_app,open_app,guide,calendar_all,home_changed,next_available,load_all,save_current,add_current,register_visit,update_visit,home,people,schedule,policy,reservations,calendar_view,month_view)

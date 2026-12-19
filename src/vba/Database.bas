@@ -9,11 +9,11 @@ Private loaded As Boolean
 Private autoBusy As Boolean
 
 Private Function W(ByVal n As Long) As Worksheet
-    Set W = ThisWorkbook.Worksheets(Choose(n, "氏名検索", "入居者管理", "日時管理", "制約設定", "予約管理", "月間カレンダー", "月間予約一覧", "受付"))
+    Set W = ThisWorkbook.Worksheets(Choose(n, "氏名検索", "入居者管理", "日時管理", "制約設定", "予約管理", "月間カレンダー", "月間予約一覧", "受付", "本日の予定"))
 End Function
 Private Function CurrentSheetNumber() As Long
     Dim n As Long
-    For n = 1 To 8
+    For n = 1 To 9
         If ActiveSheet.Name = W(n).Name Then CurrentSheetNumber = n: Exit Function
     Next
 End Function
@@ -276,7 +276,7 @@ Public Sub LoadAll()
     On Error GoTo Failed
     Dim n As Long, why As String
     loaded = False
-    For n = 1 To 8
+    For n = 1 To 9
         W(n).Unprotect
         W(n).Protect UserInterfaceOnly:=True
     Next
@@ -806,4 +806,60 @@ Failed:
     Application.DisplayAlerts = oldAlerts
     W(8).Range("B24").Value2 = "バックアップ更新失敗（CSVとは別）"
     MsgBox "バックアップ更新失敗。直前のCSV保存結果とは別です: " & reason, vbExclamation
+End Sub
+
+Public Sub ShowToday()
+    Dim sh As Worksheet, r As Long, dest As Long, x As Variant, a As Variant, hit As Variant
+    On Error GoTo Failed
+    If Not loaded Then Err.Raise 5, , "DBを読み込んでください。"
+    Set sh = W(9)
+    sh.Range("A8:I" & LastRow(5)).ClearContents
+    x = W(5).Range("A8:J" & LastRow(5)).Value2
+    dest = 8
+    For r = 1 To UBound(x, 1)
+        If x(r, 1) <> "" Then
+            If (x(r, 4) = CDbl(Date) And (x(r, 10) = "予約済み" Or x(r, 10) = "実施済み" Or x(r, 10) = "来訪なし")) Or (x(r, 4) < CDbl(Date) And x(r, 10) = "予約済み") Then
+                hit = Application.Match(x(r, 2), W(2).Range("A8:A507"), 0)
+                If IsError(hit) Then Err.Raise 5, , "Unknown resident."
+                a = Array(x(r, 1), x(r, 4), x(r, 5), x(r, 6), W(2).Cells(hit + 7, 2).Value2, x(r, 7), x(r, 8), x(r, 9), x(r, 10))
+                sh.Range(sh.Cells(dest, 1), sh.Cells(dest, 9)).Value2 = a
+                dest = dest + 1
+            End If
+        End If
+    Next
+    If dest > 8 Then sh.Range("A7:I" & dest - 1).Sort Key1:=sh.Range("B8"), Order1:=xlAscending, Key2:=sh.Range("C8"), Order2:=xlAscending, Header:=xlYes
+    sh.Range("A4").Value2 = "表示件数: " & dest - 8
+    sh.Activate
+    Exit Sub
+Failed:
+    MsgBox Err.Description, vbExclamation
+End Sub
+Private Sub DirectStatus(ByVal target As String)
+    Dim rid As Long, hit As Variant, r As Long, prev As String, why As String
+    On Error GoTo Failed
+    GuardWrite: CheckSaved
+    If ActiveSheet.Name <> W(9).Name Or ActiveCell.Row < 8 Then Err.Raise 5, , "予約行を選択してください。"
+    rid = PositiveInt(W(9).Cells(ActiveCell.Row, 1).Value2)
+    hit = Application.Match(rid, W(5).Range("A8:A" & LastRow(5)), 0)
+    If IsError(hit) Then Err.Raise 5, , "予約ID不明"
+    r = CLng(hit) + 7
+    If W(5).Cells(r, 10).Value2 <> "予約済み" Or W(5).Cells(r, 4).Value2 > CDbl(Date) Then Err.Raise 5, , "実績更新できない予約です。"
+    If MsgBox(W(5).Cells(r, 3).Value2 & " " & Format$(W(5).Cells(r, 4).Value2, "yyyy-mm-dd") & " を " & target & " に変更しますか？", vbYesNo + vbDefaultButton2) <> vbYes Then Exit Sub
+    prev = "予約済み"
+    W(5).Cells(r, 10).Value2 = target
+    SaveDb 5
+    prev = ""
+    RefreshNext
+    ShowToday
+    Exit Sub
+Failed:
+    why = Err.Description
+    If Len(prev) > 0 Then W(5).Cells(r, 10).Value2 = prev
+    MsgBox why, vbExclamation
+End Sub
+Public Sub TodayCompleted()
+    DirectStatus "実施済み"
+End Sub
+Public Sub TodayNoShow()
+    DirectStatus "来訪なし"
 End Sub

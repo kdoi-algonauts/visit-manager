@@ -51,6 +51,7 @@ def build(d):
     report("Configure + calculate + save",started)
 
 def configure(d):
+    if not d.Sheets.hasByName(SHEET_NAMES[8]):d.Sheets.insertNewByName(SHEET_NAMES[8],d.Sheets.Count)
     sh=[d.Sheets.getByName(name) for name in SHEET_NAMES]
     t=time.monotonic();count=runs=0
     for name,fs in json.loads((ROOT/"src/formulas.json").read_text()).items():
@@ -85,6 +86,26 @@ def configure(d):
         ev.ListenerType="com.sun.star.awt.XActionListener";ev.EventMethod="actionPerformed"
         ev.ScriptType="Script";ev.ScriptCode=uri(fn)
         form.registerScriptEvent(n,ev)
+    today=sh[8]
+    today.getCellRangeByName("A2").String="本日の予定・過去未確定"
+    today.getCellRangeByName("A2").CharHeight=16
+    today.getCellRangeByName("A2").CharWeight=150
+    today.getCellRangeByName("A5").String="予約行を選択して実績を更新してください。"
+    today.getCellRangeByName("A7:I7").setDataArray((("予約ID","日付","開始","終了","氏名","所属","続柄","人数","状態"),))
+    today.getCellRangeByName("A7:I7").CellBackColor=0x254A59
+    today.getCellRangeByName("A7:I7").CharColor=0xFFFFFF
+    for j,w in enumerate((2200,3300,2200,2200,4000,2600,2600,1800,2800)):today.Columns.getByIndex(j).Width=w
+    for addr,fmt in (("B8:B3007","YYYY-MM-DD"),("C8:D3007","HH:MM")):
+        locale=uno.createUnoStruct("com.sun.star.lang.Locale")
+        key=d.NumberFormats.queryKey(fmt,locale,True)
+        if key<0:key=d.NumberFormats.addNew(fmt,locale)
+        today.getCellRangeByName(addr).NumberFormat=key
+    button(8,"A3:B3","受付へ","guide")
+    button(8,"C3:E3","実施済み","today_completed")
+    button(8,"F3:H3","来訪なし","today_no_show")
+    button(7,"A1:B1","本日の予定","today_view")
+    sh[7].getCellRangeByName("C1:F1").merge(True)
+    sh[7].getCellRangeByName("C1").Formula="""=IF('氏名検索'.$B$3<>"READY";"DB未読込・登録不可";IF(COUNTIFS('予約管理'.$D$8:$D$3007;"<"&TODAY();'予約管理'.$J$8:$J$3007;"予約済み")>0;"過去未確定あり（本日の予定）";""))"""
     for i in (1,2):
         button(i,"B4","新規追加","add_current");button(i,"C4","DB保存","save_current");button(i,"D4","戻る","home")
     sh[3].getCellRangeByName("B4").String=""
