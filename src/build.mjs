@@ -11,7 +11,8 @@ const dark='#254A59', amber='#FFF4D8', light='#E7EFF2';
 const col=(i)=>String.fromCharCode(65+i);
 const cell=(s,a,v)=>s.getRange(a).values=[[v]];
 const allFormulas={};
-const demoPeople=100, demoVisits=55;
+const demoPeople=100;
+let demoVisits=0;
 const demoFormulas=new Map();
 const f=(s,a,v)=>{
   (allFormulas[s.name]??={})[a]=v;
@@ -53,6 +54,7 @@ const pp=(await read('resident_master')).map(r=>[+r[0],r[1],r[2]||null,r[3],jp[r
 const ss=(await read('visit_schedule')).map(r=>[+r[0],serial(r[1]),r[2]||null,time(r[3]),time(r[4]),r[5],r[6],r[7]?+r[7]:null,r[8]||null]);
 const pol=(await read('visit_policy')).map(r=>[r[0],r[1]===''?null:r[0]==='booking_end_date'?serial(r[1]):isNaN(Number(r[1]))?r[1]:+r[1],r[2]]);
 const vv=(await read('visit_reservations')).map(r=>[+r[0],+r[1],r[2],serial(r[3]),time(r[4]),time(r[5]),r[6],r[7],+r[8],jp[r[9]]]);
+demoVisits=vv.length;
 db(people,'入居者管理',[12,25,30,18,20,12],['ID','氏名','氏名ローマ字','所属','状態'],pp,limits.people,true);
 db(schedule,'日時管理',[10,16,14,14,14,18,15,12,34,13,13],['ID','日付','曜日','開始','終了','所属','ルール','定員','説明'],ss,limits.schedule,true);
 db(policy,'制約設定',[27,20,66,15],['設定キー','設定値','説明'],pol,limits.policy,true);
@@ -404,7 +406,7 @@ console.log((await w.inspect({kind:'table',range:'月間予約一覧!A7:H12',inc
 console.log((await w.inspect({kind:'table',range:'氏名検索!A40:F46',include:'values',tableMaxRows:7,tableMaxCols:6})).ndjson);
 console.log("error scan",(await w.inspect({kind:"match",searchTerm:"#REF!|#DIV/0!|#VALUE!|#NAME\\?|#N/A|#NUM!|#NULL!",options:{useRegex:true,maxResults:10}})).ndjson);
 for(const [s,r,n] of [[guide,'A1:F23','guide'],[ui,'A1:K22','main'],[cal,'A1:G30','calendar'],[month,'A1:H13','month-list'],[ui,'A38:K47','slots'],[people,'A1:E15','resident'],[schedule,'A1:I17','schedule'],[policy,'A1:D12','policy'],[visits,'A1:J15','reservations']]){
- const image=await w.render({sheetName:s.name,range:r,scale:1,format:'png'});await fs.writeFile(path.join(root,'../v0170-'+n+'.png'),new Uint8Array(await image.arrayBuffer()));
+ const image=await w.render({sheetName:s.name,range:r,scale:1,format:'png'});await fs.writeFile(path.join(root,'../v0171-'+n+'.png'),new Uint8Array(await image.arrayBuffer()));
 }
 if(process.env.VISIT_TEST_SAMPLE==='1'){
 cell(guide,'B4','佐藤');w.recalculate();console.log("single-name",ui.getRange('L6').values,ui.getRange('D6').values);
@@ -452,16 +454,16 @@ cell(guide,'B16','11:00～11:30');w.recalculate();assertion("full",ui.getRange('
 cell(guide,'B15',serial('2026-12-25'));w.recalculate();assertion("closed",ui.getRange('B11').values[0][0],"日時除外");
 cell(guide,'B4','山田花子');w.recalculate();
 assertion("selected calendar id",cal.getRange('H4').values[0][0],2);
-assertion("calendar all count selected",cal.getRange('F3').values[0][0],42);
+assertion("calendar all count selected",cal.getRange('F3').values[0][0],48);
 assertion("calendar first booking id",cal.getRange('N9').values[0][0],2);
 assertion("calendar other booking id",cal.getRange('I17').values[0][0],1);
 assertion("monthly selected id",month.getRange('J4').values[0][0],2);
-assertion("monthly other booking id",month.getRange('J9').values[0][0],1);
+assertion("monthly other booking id",month.getRange('J15').values[0][0],1);
 cell(guide,'B4','');w.recalculate();
-assertion("calendar all count no selection",cal.getRange('F3').values[0][0],42);
+assertion("calendar all count no selection",cal.getRange('F3').values[0][0],48);
 assertion("no selected id",cal.getRange('H4').values[0][0],"");
 assertion("no selected next slot",cal.getRange('D4').values[0][0],"");
-assertion("monthly all count no selection",month.getRange('F3').values[0][0],42);
+assertion("monthly all count no selection",month.getRange('F3').values[0][0],48);
 cell(guide,'B4','山田花子');w.recalculate();assertion("end-of-life",ui.getRange('L7').values[0][0],"随時可（看取り）");assertion("end-of-life date list starts today",ui.getRange("O40").values[0][0],serial("2026-12-19"));
 // Test the shared upper bound for both status branches, blank vs zero, and navigation.
 const todaySerial=serial("2026-12-19");
@@ -479,7 +481,12 @@ cell(policy,"B12",null);
 cell(cal,"B3",serial("2026-11-19"));w.recalculate();
 assertion("historical calendar start",month.getRange("B3").values[0][0],serial("2026-11-19"));
 assertion("historical calendar end",cal.getRange("D3").values[0][0],todaySerial-1);
-if(!(cal.getRange("F3").values[0][0]>0))throw Error("historical bookings not visible");
+assertion("historical rolling count",cal.getRange("F3").values[0][0],20);
+cell(cal,"B3",serial("2026-11-01"));w.recalculate();
+assertion("November completed sample count",cal.getRange("F3").values[0][0],24);
+assertion("November first sample completed",month.getRange("H8").values[0][0],"実施済み");
+const prevImage=await w.render({sheetName:cal.name,range:"A1:G54",scale:1,format:"png"});
+await fs.writeFile(path.join(root,"../v0171-november.png"),new Uint8Array(await prevImage.arrayBuffer()));
 cell(cal,"B3",serial("2027-02-19"));w.recalculate();
 assertion("future calendar start",month.getRange("B3").values[0][0],serial("2027-02-19"));
 cal.getRange("B3").formulas=[["=TODAY()"]];w.recalculate();

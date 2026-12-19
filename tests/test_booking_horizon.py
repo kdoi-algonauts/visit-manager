@@ -1,7 +1,7 @@
 import csv,json,sys,tempfile,unittest
 from datetime import date
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"src"))
 import lo_adapter as a
 from migrate_v017 import migrate
@@ -35,6 +35,23 @@ class BookingHorizonTests(unittest.TestCase):
             self.assertEqual(rows[1:4],[["min_gap_days","5","間隔"],["gap_mode","date_difference",""],["max_future_bookings","2",""]])
             self.assertEqual(rows[4][0:2],["booking_horizon_days","90"])
             self.assertIsNone(migrate(p))
+    def test_calc_policy_uses_builtin_standard_format(self):
+        keys=["min_gap_days","gap_mode","max_future_bookings","booking_horizon_days","booking_end_date"]
+        cells={}
+        for row in range(8,21):
+            cells[f"A{row}"]=Mock(String=keys[row-8] if row-8<len(keys) else "")
+            cells[f"B{row}"]=Mock(Validation=Mock())
+        formats=Mock()
+        formats.getStandardIndex.return_value=0
+        formats.queryKey.return_value=123
+        with patch.object(a,"cell",side_effect=lambda n,k:cells[k]),patch.object(a,"doc",return_value=Mock(NumberFormats=formats)):
+            a.policy_lists()
+        self.assertEqual([cells[f"B{i}"].NumberFormat for i in range(8,13)],[0,0,0,0,123])
+        formats.queryKey.assert_called_once()
+        self.assertEqual(formats.queryKey.call_args.args[0],"YYYY-MM-DD")
+        self.assertEqual(formats.queryKey.call_args.args[1].Language,"en")
+        formats.addNew.assert_not_called()
+
     def test_calendar_month_clamp_and_bounds(self):
         self.assertEqual(a.calendar_shift(date(2027,1,31),1),date(2027,2,28))
         self.assertEqual(a.calendar_shift(date(2027,1,31),-1),date(2026,12,31))

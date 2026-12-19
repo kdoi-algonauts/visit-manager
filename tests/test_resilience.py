@@ -19,11 +19,22 @@ class ResilienceTests(unittest.TestCase):
         tables=a.emergency_tables(self.rows,self.now)
         self.assertEqual([t[0] for t in tables],["月間カレンダー","全予約一覧","入居者一覧","緊急時の操作手順"])
         future=tables[1][1][3:]
-        self.assertEqual(len(future),42)
-        self.assertTrue(all(r[-1]=="予約済み" for r in future))
+        self.assertEqual(len(future),48)
+        self.assertEqual(sum(r[-1]=="実施済み" for r in future),2)
+        self.assertEqual(sum(r[-1]=="実績未確定" for r in future),3)
+        self.assertEqual(sum(r[-1]=="予約済み" for r in future),43)
         self.assertEqual(len(tables[2][1][3:]),100)
-        self.assertEqual(sum("–" in x for r in tables[0][1] for x in r if isinstance(x,str)),42)
+        self.assertEqual(sum("–" in x for r in tables[0][1] for x in r if isinstance(x,str)),48)
         self.assertEqual(list(future),sorted(future,key=lambda r:(r[1],r[2],r[0])))
+    def test_november_and_today_demonstration(self):
+        november=[r for r in self.rows[3] if a.date_serial(date(2026,11,1))<=r[3]<a.date_serial(date(2026,12,1))]
+        self.assertEqual(len(november),24)
+        self.assertTrue(all(r[-1]=="実施済み" for r in november))
+        daily=a.daily_rows(self.rows,self.now)
+        self.assertEqual(len(daily),6)
+        self.assertEqual(sum(r[8]=="実施済み" for r in daily),2)
+        self.assertEqual(sum(r[8]=="実績未確定" for r in daily),3)
+        self.assertEqual(sum(r[8]=="予約済み" for r in daily),1)
     def test_month_end_clamps(self):
         self.assertEqual(a.month_end(date(2027,1,31)),date(2027,2,28))
     def test_today_includes_overdue_not_future(self):

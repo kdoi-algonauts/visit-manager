@@ -426,9 +426,17 @@ def policy_lists():
             v.ErrorMessage="リストから選択してください。"
         r.Validation=v
         locale=uno.createUnoStruct("com.sun.star.lang.Locale")
-        fmt="YYYY-MM-DD" if key=="booking_end_date" else "General"
-        code=doc().NumberFormats.queryKey(fmt,locale,True)
-        if code<0:code=doc().NumberFormats.addNew(fmt,locale)
+        formats=doc().NumberFormats
+        # "General" is localized in Calc. Do not parse it as a custom format.
+        # Obtain the built-in standard format directly; only the ISO date
+        # needs a custom code, parsed explicitly with an English locale.
+        if key=="booking_end_date":
+            locale.Language="en";locale.Country="US"
+            fmt="YYYY-MM-DD"
+            code=formats.queryKey(fmt,locale,True)
+            if code<0:code=formats.addNew(fmt,locale)
+        else:
+            code=formats.getStandardIndex(locale)
         r.NumberFormat=code
 
 def load_core():

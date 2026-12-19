@@ -48,8 +48,8 @@ class DBTests(unittest.TestCase):
     def test_reservation_samples_and_name_not_key(self):
         people={r[0]:r for r in self.data[0]}
         rows=self.data[3]
-        self.assertEqual(len(rows),55)
-        self.assertEqual(sum(r[9]=="予約済み" for r in rows),42)
+        self.assertEqual(len(rows),85)
+        self.assertEqual(sum(r[9]=="予約済み" for r in rows),46)
         self.assertTrue(all(r[2]==people[r[1]][1] for r in rows))
         # A changed display name must not change the relational key.
         r=rows[0]
