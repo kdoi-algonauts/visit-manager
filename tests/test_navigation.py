@@ -22,31 +22,35 @@ class NavigationTests(unittest.TestCase):
         self.assertEqual(calls,['guide','load'])
 
     def test_all_residents_calendar_clears_selection(self):
-        cells={name:Mock(String='selected') for name in ('B4','B5','L4','M4','N4','O4','B14','D10','F10','H10','J10')}
+        cells={name:Mock(String='selected') for name in ('B4','L4','M4','N4','O4','B19','B11','B12','B13','B14','B3')}
         with patch.object(a,'cell',side_effect=lambda n,addr:cells[addr]), \
              patch.object(a,'clear_next') as next_,patch.object(a,'calc'), \
              patch.object(a,'calendar_view') as view:
             a.calendar_all.__wrapped__()
-        self.assertTrue(all(cell.String=='' for cell in cells.values()))
+        self.assertTrue(all(v.String=='' for k,v in cells.items() if k!='B3'))
         next_.assert_called_once()
         view.assert_called_once()
 
-    def test_candidate_dropdown_maps_to_internal_id(self):
-        values={(7,"B4"):Mock(String="山田"),(7,"B5"):Mock(String="山田花子 / ユニット / 看取り （候補2）"),
-                (7,"M17:M36"):Mock(),(0,"L18"):Mock(Value=2)}
-        values[7,"M17:M36"].getDataArray.return_value=[("山田太郎",),(values[7,"B5"].String,)]
-        def lookup(n,addr):return values.setdefault((n,addr),Mock(String="",Value=0))
-        with patch.object(a,"cell",side_effect=lookup),patch.object(a,"calc"),patch.object(a,"refresh_next") as refresh:
-            a.apply_candidate()
-        self.assertEqual(values[0,"L4"].Value,2)
-        self.assertEqual(values[0,"M4"].String,"山田")
-        self.assertEqual(values[0,"N4"].String,values[7,"B5"].String)
-        refresh.assert_called_once()
+    def test_partial_search_limits_dropdown_to_two_rows(self):
+        name=Mock(String="山田")
+        with patch.object(a,"input_cell",return_value=name),patch.object(a,"cell",return_value=Mock(Value=2)),patch.object(a,"calc"):
+            a.refresh_name_list()
+        name.Validation.setFormula1.assert_called_once_with("$M$17:$M$18")
+        self.assertFalse(name.Validation.ShowErrorMessage)
 
-    def test_unconfirmed_changed_candidate_cannot_write(self):
-        values={(0,"D4"):Mock(Value=2),(7,"B5"):Mock(String="new"),(0,"N4"):Mock(String="old")}
-        with patch.object(a,"cell",side_effect=lambda n,addr:values[n,addr]):
+    def test_unprocessed_name_change_cannot_write(self):
+        with patch.object(a,"input_cell",return_value=Mock(String="新しい氏名")),patch.object(a,"cell",return_value=Mock(String="以前の氏名")):
             with self.assertRaises(ValueError):a.guard_selection()
+
+    def test_unresolved_partial_name_cannot_write(self):
+        with patch.object(a,"input_cell",return_value=Mock(String="山田")),patch.object(a,"cell",return_value=Mock(String="山田",Value=0)):
+            with self.assertRaises(ValueError):a.guard_selection()
+
+    def test_visible_input_address_mapping(self):
+        with patch.object(a,"cell") as c:
+            for address,expected in [("B4","B4"),("D10","B11"),("F10","B12"),("H10","B13"),("J10","B14"),("B13","B19"),("D13","B20")]:
+                a.input_cell(address)
+                c.assert_called_with(7,expected)
 
     def test_save_current_uses_logical_db_number(self):
         document=Mock()

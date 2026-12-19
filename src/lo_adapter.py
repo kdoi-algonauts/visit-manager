@@ -37,7 +37,7 @@ def cell(n, a):
     return sheet(n).getCellRangeByName(a)
 
 def input_cell(a):
-    return cell(7, {"B13":"B14", "D13":"F14"}.get(a,a))
+    return cell(7, {"D10":"B11", "F10":"B12", "H10":"B13", "J10":"B14", "B13":"B19", "D13":"B20"}.get(a,a))
 
 def db_path(i):
     url = doc().URL
@@ -218,7 +218,7 @@ def policy_lists():
 
 def load_core():
     cell(0,"B3").String="LOADING"
-    cell(0,"L4").String="";cell(0,"M4").String="";cell(0,"N4").String="";input_cell("B5").String="";input_cell("B13").String="";cell(0,"O4").String=input_cell("B4").String;clear_next()
+    cell(0,"L4").String="";cell(0,"M4").String="";cell(0,"N4").String="";input_cell("B13").String="";cell(0,"O4").String=input_cell("B4").String;clear_next()
     try:
         allrows=[read_rows(i) for i in range(4)]
         for i,rows in enumerate(allrows):
@@ -228,6 +228,7 @@ def load_core():
         except Exception as exc: print("Policy list warning:",exc)
         cell(0,"B3").String="READY"
         calc()
+        refresh_name_list()
         refresh_next()
     except Exception:
         cell(0,"B3").String="ERROR"
@@ -246,7 +247,11 @@ def load_all(*args):
 def save_current(*args):
     i=SHEET_NAMES.index(doc().CurrentController.ActiveSheet.Name)-1
     if i not in (0,1,2): raise ValueError("編集用DBシートを選択してください。")
-    write(i);refresh_next();notify("DB保存完了")
+    write(i)
+    if i==0:
+        input_cell("B4").String="";reset_name_input()
+    else:refresh_next()
+    notify("DB保存完了")
 
 @action
 def add_current(*args):
@@ -299,8 +304,8 @@ def select_slot(*args):
     c=doc().CurrentController
     selection=c.getSelection()
     row=selection.getRangeAddress().StartRow if hasattr(selection,"getRangeAddress") else selection.getCellAddress().Row
-    if c.ActiveSheet.Name!=SHEET_NAMES[7] or not 18<=row<=217: raise ValueError("基本時間枠の行を選択してください。")
-    row+=21
+    if c.ActiveSheet.Name!=SHEET_NAMES[7] or not 24<=row<=223: raise ValueError("基本時間枠の行を選択してください。")
+    row+=15
     if not sheet(0).getCellByPosition(0,row).String: raise ValueError("基本時間枠がありません。")
     input_cell("D10").Value=sheet(0).getCellByPosition(1,row).Value
     input_cell("F10").Value=sheet(0).getCellByPosition(2,row).Value
@@ -319,31 +324,30 @@ def set_next(message):
     calc()
 
 def guard_selection():
-    if cell(0,"D4").Value>1 and input_cell("B5").String!=cell(0,"N4").String:
-        raise ValueError("対象者の選択を確定してください。")
+    if input_cell("B4").String!=cell(0,"O4").String:
+        raise ValueError("氏名欄を再入力してください。")
+    if cell(0,"L6").Value<=0:
+        raise ValueError("氏名欄のリストから対象者を選択してください。")
 
-def apply_candidate():
+def refresh_name_list():
+    # The formula list is already filtered by the committed name. Restrict the
+    # native drop-down to those rows (and avoid a tail of hundreds of blanks).
     calc()
-    choice=input_cell("B5").String
-    labels=[r[0] for r in cell(7,"M17:M36").getDataArray()]
-    if choice!=cell(0,"N4").String:
-        for a in ("D10","F10","H10","J10"):input_cell(a).String=""
-    cell(0,"L4").String="";cell(0,"M4").String=""
-    cell(0,"N4").String=choice
-    input_cell("B13").String=""
-    if choice:
-        if choice not in labels: raise ValueError("氏名候補リストから選択してください。")
-        candidate=cell(0,"L"+str(17+labels.index(choice)))
-        if candidate.Value<=0: raise ValueError("氏名候補がありません。")
-        cell(0,"L4").Value=candidate.Value
-        cell(0,"M4").String=input_cell("B4").String
-    cell(0,"O4").String=input_cell("B4").String
-    refresh_next()
+    n=int(cell(0,"D4").Value) if input_cell("B4").String else len(raw_rows(0))
+    try:
+        r=input_cell("B4");v=r.Validation
+        v.setFormula1(f"$M$17:$M${16+max(1,min(500,n))}")
+        v.ShowErrorMessage=False
+        r.Validation=v
+    except Exception as exc:print("Name list sizing warning:",exc)
 
-@action
-def select_person(*args):
-    guard()
-    apply_candidate()
+def reset_name_input():
+    # Discard the previous person's draft, then refresh the list and candidate.
+    cell(0,"O4").String=input_cell("B4").String
+    input_cell("B13").String=""
+    for a in ("D10","F10","H10","J10"):input_cell(a).String=""
+    refresh_name_list()
+    refresh_next()
 
 def date_serial(d): return (d-EPOCH).days
 
@@ -363,18 +367,10 @@ def home_changed(*args):
     if _busy or cell(0,"B3").String!="READY":return
     if input_cell("B4").String!=cell(0,"O4").String:
         _name_changed()
-    elif input_cell("B5").String!=cell(0,"N4").String:
-        select_person()
 
 @action
 def _name_changed(*args):
-    query=input_cell("B4").String
-    cell(0,"O4").String=query
-    cell(0,"L4").String="";cell(0,"M4").String="";cell(0,"N4").String=""
-    input_cell("B5").String=""
-    input_cell("B13").String=""
-    for a in ("D10","F10","H10","J10"):input_cell(a).String=""
-    refresh_next()
+    reset_name_input()
 
 def search_next(apply):
     clear_next();calc()
@@ -412,8 +408,9 @@ def guide(*args): doc().CurrentController.setActiveSheet(sheet(7))
 @action
 def calendar_all(*args):
     for a in ("L4","M4","N4","O4"):cell(0,a).String=""
-    for a in ("B4","B5","B13","D10","F10","H10","J10"):input_cell(a).String=""
+    for a in ("B4","B13","D10","F10","H10","J10"):input_cell(a).String=""
     clear_next();calc()
+    if cell(0,"B3").String=="READY":refresh_name_list()
     calendar_view()
 
 def home(*args): guide()
@@ -434,4 +431,4 @@ def month_view(*args):
     except Exception as exc:
         notify("印刷範囲の更新に失敗しました。印刷範囲を確認してください: "+str(exc),True)
 
-g_exportedScripts=(open_app,guide,calendar_all,home_changed,select_person,next_available,load_all,save_current,add_current,register_visit,update_visit,select_slot,home,people,schedule,policy,reservations,calendar_view,month_view)
+g_exportedScripts=(open_app,guide,calendar_all,home_changed,next_available,load_all,save_current,add_current,register_visit,update_visit,select_slot,home,people,schedule,policy,reservations,calendar_view,month_view)

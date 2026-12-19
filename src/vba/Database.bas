@@ -282,7 +282,7 @@ Public Sub LoadAll()
     Next
     W(1).Range("B3").Value2 = "LOADING"
     W(1).Range("L4:N4").ClearContents
-    W(8).Range("B5:E5,B14:E14").ClearContents
+    W(8).Range("B19:F19").ClearContents
     W(1).Range("O4").Value2 = W(8).Range("B4").Value2
     ClearNext
     For n = 2 To 5
@@ -293,6 +293,7 @@ Public Sub LoadAll()
     W(1).Range("B3").Value2 = "READY"
     loaded = True
     Application.CalculateFull
+    RefreshNameList
     RefreshNext
     Exit Sub
 Failed:
@@ -329,7 +330,14 @@ Public Sub SaveCurrent()
     n = CurrentSheetNumber()
     If n < 2 Or n > 4 Then Exit Sub
     SaveDb n
-    RefreshNext
+    If n = 2 Then
+        autoBusy = True
+        W(8).Range("B4:F4").ClearContents
+        ResetNameInput
+        autoBusy = False
+    Else
+        RefreshNext
+    End If
     MsgBox "DB saved.", vbInformation
     Exit Sub
 Failed:
@@ -360,7 +368,8 @@ Failed:
     MsgBox Err.Description, vbExclamation
 End Sub
 Private Sub GuardSelection()
-    If Val(W(1).Range("D4").Value2) > 1 And W(8).Range("B5").Value2 <> W(1).Range("N4").Value2 Then Err.Raise 5, , "対象者の選択を確定してください。"
+    If W(8).Range("B4").Value2 <> W(1).Range("O4").Value2 Then Err.Raise 5, , "氏名欄を再入力してください。"
+    If W(1).Range("L6").Value2 = "" Then Err.Raise 5, , "氏名欄から対象者を選択してください。"
 End Sub
 Public Sub RegisterVisit()
     On Error GoTo Failed
@@ -411,7 +420,7 @@ Public Sub UpdateVisitStatus()
     If MsgBox("Update reservation " & id & "?", vbYesNo) <> vbYes Then Exit Sub
     W(5).Cells(r, 9).Value2 = st
     SaveDb 5
-    W(8).Range("B14:E14").ClearContents
+    W(8).Range("B19:F19").ClearContents
     RefreshNext
     MsgBox "Updated.", vbInformation
     Exit Sub
@@ -422,12 +431,12 @@ Failed:
 End Sub
 Public Sub SelectSlot()
     Dim r As Long
-    If ActiveSheet.Name <> W(8).Name Or ActiveCell.Row < 19 Or ActiveCell.Row > 218 Then MsgBox "選択日の時間枠の行をクリックしてください。": Exit Sub
-    r = ActiveCell.Row + 21
+    If ActiveSheet.Name <> W(8).Name Or ActiveCell.Row < 25 Or ActiveCell.Row > 224 Then MsgBox "選択日の時間枠の行をクリックしてください。": Exit Sub
+    r = ActiveCell.Row + 15
     If Len(W(1).Cells(r, 1).Value2) = 0 Then Exit Sub
-    W(8).Range("D10").Value2 = W(1).Cells(r, 2).Value2
-    W(8).Range("F10").Value2 = W(1).Cells(r, 3).Value2
-    W(8).Range("D10").Select
+    W(8).Range("B11").Value2 = W(1).Cells(r, 2).Value2
+    W(8).Range("B12").Value2 = W(1).Cells(r, 3).Value2
+    W(8).Range("B11").Select
 End Sub
 Public Sub ShowGuide(): W(8).Activate: End Sub
 Public Sub ShowAllCalendar()
@@ -435,9 +444,10 @@ Public Sub ShowAllCalendar()
     If loaded Then
         autoBusy = True
         W(1).Range("L4:O4").ClearContents
-        W(8).Range("B4:D4,B5:E5,B14:E14,D10,F10,H10,J10").ClearContents
+        W(8).Range("B4:F4,B19:F19,B11:F14").ClearContents
         ClearNext
         Application.CalculateFull
+        RefreshNameList
     End If
     autoBusy = False
     ShowCalendar
@@ -472,36 +482,27 @@ Private Sub SetNext(ByVal message As String)
     Application.Calculate
 End Sub
 
-Public Sub SelectPerson()
-    On Error GoTo Failed
-    autoBusy = True
-    If Not loaded Then Err.Raise 5, , "DBを読み込んでください。"
-    ApplyCandidate
-    autoBusy = False
-    Exit Sub
-Failed:
-    autoBusy = False
-    MsgBox Err.Description, vbExclamation
+Private Sub RefreshNameList()
+    Dim n As Long
+    Application.CalculateFull
+    If W(8).Range("B4").Value2 = "" Then
+        n = Application.Count(W(2).Range("A8:A507"))
+    Else
+        n = Val(W(1).Range("D4").Value2)
+    End If
+    If n < 1 Then n = 1
+    On Error Resume Next
+    With W(8).Range("B4").Validation
+        .Modify Type:=xlValidateList, Formula1:="=$M$17:$M$" & (16 + n)
+        .ShowError = False
+    End With
+    On Error GoTo 0
 End Sub
 
-Private Sub ApplyCandidate()
-    Dim choice As String, r As Long, found As Boolean
-    Application.CalculateFull
-    choice = W(8).Range("B5").Value2
-    If choice <> W(1).Range("N4").Value2 Then W(8).Range("D10,F10,H10,J10").ClearContents
-    W(1).Range("L4:M4").ClearContents
-    W(1).Range("N4").Value2 = choice
-    W(8).Range("B14:E14").ClearContents
-    If choice <> "" Then
-        For r = 17 To 36
-            If StrComp(choice, CStr(W(8).Cells(r, 13).Value2), vbBinaryCompare) = 0 Then found = True: Exit For
-        Next
-        If Not found Then Err.Raise 5, , "氏名候補リストから選択してください。"
-        If Not IsNumeric(W(1).Cells(r, 12).Value2) Or W(1).Cells(r, 12).Value2 = "" Then Err.Raise 5, , "氏名候補がありません。"
-        W(1).Range("L4").Value2 = W(1).Cells(r, 12).Value2
-        W(1).Range("M4").Value2 = W(8).Range("B4").Value2
-    End If
+Private Sub ResetNameInput()
     W(1).Range("O4").Value2 = W(8).Range("B4").Value2
+    W(8).Range("B19:F19,B11:F14").ClearContents
+    RefreshNameList
     RefreshNext
 End Sub
 
@@ -513,14 +514,7 @@ Public Sub HomeChanged()
     If autoBusy Or Not loaded Then Exit Sub
     On Error GoTo Finally
     autoBusy = True
-    If W(8).Range("B4").Value2 <> W(1).Range("O4").Value2 Then
-        W(1).Range("O4").Value2 = W(8).Range("B4").Value2
-        W(1).Range("L4:N4").ClearContents
-        W(8).Range("B5:E5,B14:E14,D10,F10,H10,J10").ClearContents
-        RefreshNext
-    ElseIf W(8).Range("B5").Value2 <> W(1).Range("N4").Value2 Then
-        ApplyCandidate
-    End If
+    If W(8).Range("B4").Value2 <> W(1).Range("O4").Value2 Then ResetNameInput
 Finally:
     autoBusy = False
 End Sub
@@ -543,8 +537,8 @@ Private Sub SearchNext(ByVal apply As Boolean)
     why = W(1).Range("L7").Value2
     If Len(why) > 0 Then SetNext why: Exit Sub
     originalDate = W(8).Range("B10").Formula
-    originalStart = W(8).Range("D10").Formula
-    originalEnd = W(8).Range("F10").Formula
+    originalStart = W(8).Range("B11").Formula
+    originalEnd = W(8).Range("B12").Formula
     saved = True
     today = CLng(Date)
     firstDay = today
@@ -565,8 +559,8 @@ Private Sub SearchNext(ByVal apply As Boolean)
             End If
         Next
         If best < 2 Then
-            W(8).Range("D10").Value2 = start
-            W(8).Range("F10").Value2 = finish
+            W(8).Range("B11").Value2 = start
+            W(8).Range("B12").Value2 = finish
             Application.CalculateFull
             If W(1).Range("B11").Value2 = "可能" Then
                 W(1).Range("P5").Value2 = d
@@ -582,8 +576,8 @@ Private Sub SearchNext(ByVal apply As Boolean)
 Restore:
     If saved And (Not found Or Not apply) Then
         W(8).Range("B10").Formula = originalDate
-        W(8).Range("D10").Formula = originalStart
-        W(8).Range("F10").Formula = originalEnd
+        W(8).Range("B11").Formula = originalStart
+        W(8).Range("B12").Formula = originalEnd
         Application.CalculateFull
     End If
     Exit Sub

@@ -36,7 +36,7 @@ class NextTests(unittest.TestCase):
             return [(3,.5,.55,1,"可能",0),(2,.4,.45,1,"可能",0),(4,.3,.35,1,"満枠",1)]
         def lookup(_,address):
             return Region(get_rows) if address=="A40:F239" else cells.setdefault(address,Cell())
-        with patch.object(a,"cell",lookup),patch.object(a,"calc",lambda:None):
+        with patch.object(a,"cell",lookup),patch.object(a,"input_cell",lambda addr:lookup(7,addr)),patch.object(a,"calc",lambda:None):
             a.search_next(apply)
         return cells,checked,today
     def test_earliest_allowed_date_and_time(self):

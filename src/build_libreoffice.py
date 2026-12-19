@@ -22,7 +22,7 @@ def build(d):
         sh[i].getCellRangeByName(span).clearContents(23)
     sh[0].getCellRangeByName("B3").String="NOT LOADED"
     for a in "L4 M4 N4 L5 M5 N5 O4 P5 Q5 R5".split(): sh[0].getCellRangeByName(a).String=""
-    for a in "B4 B5 D10 F10 H10 J10 B14".split(): sh[7].getCellRangeByName(a).String=""
+    for a in "B4 B11 B12 B13 B14 B19".split(): sh[7].getCellRangeByName(a).String=""
     sh[7].getCellRangeByName("B10").Formula="=TODAY()"
     def button(i,a,label,fn):
         s=sh[i];page=s.DrawPage;forms=page.Forms
@@ -47,21 +47,21 @@ def build(d):
     button(4,"D4","戻る","home")
     button(5,"G3","氏名検索へ","home");button(5,"G4","全件一覧","month_view");button(6,"H3","カレンダーへ","calendar_view")
     for i in range(1,7):button(i,"A1:B1","受付へ","guide")
-    for a,l,f in [("A3:B3","全員の月間予定","calendar_all"),("C3:D3","入居者管理","people"),("E3:F3","日時管理","schedule"),("G3:H3","制約設定","policy"),("I3:K3","DB再読込","load_all"),("F5:G5","選択を確定","select_person"),("G7:I7","対象者カレンダー","calendar_view"),("H8:K8","次回枠を検索・入力","next_available"),("B12:D12","予約登録","register_visit"),("H14:I14","状態更新","update_visit"),("J14:K14","予約一覧","reservations"),("G18:K18","選択行の枠を入力","select_slot")]:button(7,a,l,f)
-    for col in range(12,21):sh[7].Columns.getByIndex(col).IsVisible=False
+    for a,l,f in [("A3","全員の月間予定","calendar_all"),("B3","入居者管理","people"),("C3","日時管理","schedule"),("D3","制約設定","policy"),("E3","予約一覧","reservations"),("F3","DB再読込","load_all"),("E6:F6","対象者の予定","calendar_view"),("E7:F7","次回枠を入力","next_available"),("B16:F16","予約登録","register_visit"),("B21:F21","状態更新","update_visit"),("A22:F22","選択行の枠を入力","select_slot")]:button(7,a,l,f)
+    for col in range(6,22):sh[7].Columns.getByIndex(col).IsVisible=False
     for col in range(9,16):sh[4].Columns.getByIndex(col).IsVisible=False
     for col in range(7,14):sh[5].Columns.getByIndex(col).IsVisible=False
     for col in (8,9):sh[6].Columns.getByIndex(col).IsVisible=False
-    for i,spans in [(7,"B4:D4 B5:E5 B10 D10 F10 H10 J10 B14:E14 F14:G14"),(1,"B8:D507"),(2,"B8:I207"),(3,"B8:C20")]:
+    for i,spans in [(7,"B4:F4 B10:F10 B11:F11 B12:F12 B13:F13 B14:F14 B19:F19 B20:F20"),(1,"B8:D507"),(2,"B8:I207"),(3,"B8:C20")]:
         for span in spans.split():
             r=sh[i].getCellRangeByName(span);p=r.CellProtection;p.IsLocked=False;r.CellProtection=p
     for col in range(11,21): sh[0].Columns.getByIndex(col).IsVisible=False
     for col in (11,12,13): sh[2].Columns.getByIndex(col).IsVisible=False
     for col in (4,5,6): sh[3].Columns.getByIndex(col).IsVisible=False
-    for i,spans in [(7,"B4 B10 D10 F10 J10"),(2,"B8:B207 D8:E207 H8:H207"),(3,"B8 B10")]:
+    for i,spans in [(7,"B4 B10 B11 B12 B14"),(2,"B8:B207 D8:E207 H8:H207"),(3,"B8 B10")]:
         for span in spans.split():
             rng=sh[i].getCellRangeByName(span);v=rng.Validation;v.ShowErrorMessage=False;rng.Validation=v
-    for i,spans in [(7,"B5 H10 B14 F14"),(1,"C8:C507 D8:D507"),(2,"C8:C207 F8:F207 G8:G207")]:
+    for i,spans in [(7,"B13 B19 B20"),(1,"C8:C507 D8:D507"),(2,"C8:C207 F8:F207 G8:G207")]:
         for span in spans.split():
             rng=sh[i].getCellRangeByName(span);v=rng.Validation
             v.ShowErrorMessage=True;v.ErrorAlertStyle=uno.Enum("com.sun.star.sheet.ValidationAlertStyle","STOP")
@@ -87,7 +87,7 @@ def build(d):
     except Exception as exc:
         print("Warning: name-search change event not configured; use the next-slot button:",exc)
     d.CurrentController.setActiveSheet(sh[7]);sh[0].IsVisible=False
-    try:d.CurrentController.ZoomValue=85
+    try:d.CurrentController.ZoomValue=100
     except Exception:pass
     d.calculateAll()
     d.storeAsURL(uno.systemPathToFileUrl(str(OUT)),(prop("FilterName","calc8"),prop("Overwrite",True)))
