@@ -4,7 +4,6 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"src"))
 import lo_adapter as a
-from migrate_v017 import migrate
 
 class BookingHorizonTests(unittest.TestCase):
     def test_policy_round_trip(self):
@@ -23,18 +22,6 @@ class BookingHorizonTests(unittest.TestCase):
         rows=[("min_gap_days",3,""),("gap_mode","clear_days",""),("max_future_bookings",1,""),("booking_horizon_days","",""),("booking_end_date","","")]
         self.assertEqual(a.validate(2,rows)[-2:], [("booking_horizon_days","",""),("booking_end_date","","")])
         with self.assertRaises(ValueError):a.validate(2,rows[:-1])
-    def test_migration_preserves_previous_values(self):
-        with tempfile.TemporaryDirectory() as d:
-            p=Path(d)/"visit_policy.csv"
-            data="key,value,description\nmin_gap_days,5,間隔\ngap_mode,date_difference,\nmax_future_bookings,2,\n"
-            p.write_text(data,encoding="utf-8-sig")
-            original=p.read_bytes()
-            backup=migrate(p)
-            self.assertEqual(backup.read_bytes(),original)
-            with p.open(encoding="utf-8-sig",newline="") as f:rows=list(csv.reader(f))
-            self.assertEqual(rows[1:4],[["min_gap_days","5","間隔"],["gap_mode","date_difference",""],["max_future_bookings","2",""]])
-            self.assertEqual(rows[4][0:2],["booking_horizon_days","90"])
-            self.assertIsNone(migrate(p))
     def test_calc_policy_uses_builtin_standard_format(self):
         keys=["min_gap_days","gap_mode","max_future_bookings","booking_horizon_days","booking_end_date"]
         cells={}

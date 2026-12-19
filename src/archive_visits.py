@@ -1,4 +1,4 @@
-"""Create a new DB from a closed v0.17–0.21 installation. Never edit the original."""
+"""Archive confirmed visits by year into a new DB directory. Close Office first."""
 import argparse
 import csv
 from datetime import date
@@ -19,7 +19,7 @@ def partition(rows, before):
         if rid <= 0 or rid in by_id or state not in ("booked","completed","cancelled","no_show"):
             raise ValueError("予約ID重複または予約状態不正")
         by_id[rid] = row
-        if state == "booked" or before is None or day >= before:
+        if state == "booked" or day >= before:
             keep.add(rid)
         if state == "completed" and day <= date.today():
             latest[person] = max(latest.get(person,(date.min,0)),(day,rid))
@@ -51,57 +51,61 @@ def write(path,header,rows):
         writer.writerow(header)
         writer.writerows(rows)
 
-def prepare(src,dst,before=None):
-    if (src/".visit-write-lock").exists():
+def read_csv(path, header):
+    with path.open(encoding="utf-8-sig", newline="") as f:
+        reader = csv.reader(f)
+        if next(reader, None) != header:
+            raise ValueError(f"{path.name} ヘッダー不一致")
+        rows = list(reader)
+    if any(len(row) != len(header) for row in rows):
+        raise ValueError(f"{path.name} 列数不一致")
+    return rows
+
+
+def archive_visits(src, dst, before):
+    if (src / ".visit-write-lock").exists():
         raise RuntimeError("DB使用中")
     if dst.exists():
         raise FileExistsError(dst)
-    if before and before > date.today():
+    if before > date.today():
         raise ValueError("未来の基準日は指定できません")
+
+    header = SCHEMA[VISITS]
+    filename = VISITS + ".csv"
+    rows = read_csv(src / filename, header)
+    active, batches = partition(rows, before)
+    ids = {int(row[0]) for row in rows}
+    for path in src.glob("archive_[0-9][0-9][0-9][0-9].csv"):
+        records = read_csv(path, header)
+        for record in records:
+            rid = int(record[0])
+            if rid in ids:
+                raise ValueError("退避済み予約ID重複")
+            ids.add(rid)
+        year = path.stem[-4:]
+        batches[year] = records + batches.get(year, [])
+
     with TemporaryDirectory(dir=dst.parent) as tmp:
-        out=Path(tmp)/"db"
+        out = Path(tmp) / "db"
         out.mkdir()
-        for name,header in SCHEMA.items():
-            path=src/(name+".csv")
-            with path.open(encoding="utf-8-sig",newline="") as f:
-                old,*rows=csv.reader(f)
-            legacy=name==VISITS and old==header[:-2]
-            add_kana=name=="resident_master" and old==header[:-1]
-            if (old!=header and not legacy and not add_kana) or any(len(r)!=len(old) for r in rows):
-                raise ValueError(f"{path.name} 列不一致")
-            if add_kana:
-                write(out/path.name,header,[r+[""] for r in rows])
-                continue
-            if name!=VISITS:
-                (out/path.name).write_bytes(path.read_bytes())
-                continue
-            if legacy:
-                rows=[r+["",""] for r in rows]
-            active,archive=partition(rows,before)
-            write(out/path.name,header,active)
-            for path in src.glob("archive_[0-9][0-9][0-9][0-9].csv"):
-                with path.open(encoding="utf-8-sig",newline="") as f:
-                    previous,*records=csv.reader(f)
-                if previous!=header or any(len(r)!=len(header) for r in records):
-                    raise ValueError(f"{path.name} 列不一致")
-                year=path.stem[-4:]
-                archive[year]=records+archive.get(year,[])
-            ids={int(r[0]) for r in active}
-            for year,batch in archive.items():
-                for row in batch:
-                    if int(row[0]) in ids:
-                        raise ValueError("退避済み予約ID重複")
-                    ids.add(int(row[0]))
-                write(out/f"archive_{year}.csv",header,batch)
+        for name, columns in SCHEMA.items():
+            if name != VISITS:
+                path = src / (name + ".csv")
+                read_csv(path, columns)
+                (out / path.name).write_bytes(path.read_bytes())
+        write(out / filename, header, active)
+        for year, batch in batches.items():
+            write(out / f"archive_{year}.csv", header, batch)
         if dst.exists():
             raise FileExistsError(dst)
         out.rename(dst)
-    return len(active),len(rows)-len(active)
+    return len(active), len(rows) - len(active)
+
 
 if __name__=="__main__":
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source",type=Path)
     parser.add_argument("destination",type=Path)
-    parser.add_argument("--before",type=date.fromisoformat)
+    parser.add_argument("--before",required=True, type=date.fromisoformat)
     args=parser.parse_args()
-    print("現行・退避件数",prepare(args.source,args.destination,args.before))
+    print("現行・退避件数",archive_visits(args.source,args.destination,args.before))

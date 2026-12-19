@@ -141,7 +141,7 @@ def validate(i,rows,resident_ids=None):
             if not all(a[j] for j in (1,2,3,4,5,6,7,8,9)) or a[4]>=a[5] or a[6] not in AFF or a[9] not in VISIT: raise ValueError("予約データ不正")
             if resident_ids is not None and a[1] not in resident_ids: raise ValueError("入居者ID不明")
         result.append(a)
-    if i==2 and len(ids)!=5: raise ValueError("設定5件が必要です。visit_policy.csv に booking_horizon_days と booking_end_date を追加してください。")
+    if i==2 and len(ids)!=5: raise ValueError("visit_policy.csv の設定は5件必要です。sample_data の設定キーと照合してください。")
     return result
 
 def validated(i,rows):

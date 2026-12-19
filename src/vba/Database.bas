@@ -258,7 +258,7 @@ Private Function Canonical(ByVal n As Long) As String
             s = s & vbCrLf
         End If
     Next
-    If n = 4 And ids.Count <> 5 Then Err.Raise 5, , "設定5件が必要です。visit_policy.csv に booking_horizon_days と booking_end_date を追加してください。"
+    If n = 4 And ids.Count <> 5 Then Err.Raise 5, , "visit_policy.csv の設定は5件必要です。sample_data の設定キーと照合してください。"
     Canonical = s
 End Function
 Private Sub ConfigurePolicyLists()
