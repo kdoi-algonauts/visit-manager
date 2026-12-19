@@ -613,7 +613,7 @@ Public Sub ShowCalendar()
 End Sub
 
 Public Sub RefreshCalendarNotes()
-    Dim sh As Worksheet, data As Variant, keys As Object, v As Variant, i As Long, w As Long, col As Long, j As Long, row As Long
+    Dim sh As Worksheet, data As Variant, keys As Object, v As Variant, i As Long, weekIndex As Long, col As Long, j As Long, row As Long
     Dim key As String, message As String, booking As Range, note As Comment
     If calendarNotesBusy Then Exit Sub
     calendarNotesBusy = True
@@ -629,8 +629,8 @@ Public Sub RefreshCalendarNotes()
             End If
         Next
     End If
-    For w = 0 To 5
-        row = 7 + 8 * w
+    For weekIndex = 0 To 5
+        row = 7 + 8 * weekIndex
         For col = 1 To 7
             v = sh.Cells(row, col).Value2
             For j = 1 To 5

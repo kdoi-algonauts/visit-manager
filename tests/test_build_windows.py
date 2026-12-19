@@ -33,6 +33,25 @@ class WindowsBuilderTests(unittest.TestCase):
         self.assertIn('$homeSheet.Visible = 0', script)
         self.assertIn('if ($null -eq $project)', script)
 
+    def test_vba_local_names_do_not_shadow_module_procedures(self):
+        code = (ROOT / 'src' / 'vba' / 'Database.bas').read_text(encoding='utf-8-sig')
+        procedure = re.compile(r'^\s*(?:Public|Private)\s+(?:Sub|Function)\s+(\w+)\s*\((.*?)\)', re.I)
+        names = {m.group(1).casefold() for line in code.splitlines() if (m := procedure.match(line))}
+        self.assertIn('w', names)
+        declarations = re.compile(r'(?:^|,)\s*(?:Optional\s+)?(?:(?:ByVal|ByRef)\s+)?(\w+)(?:\([^)]*\))?\s+As\b', re.I)
+        for number, line in enumerate(code.splitlines(), 1):
+            local = re.match(r'^\s*Dim\s+(.+)', line, re.I)
+            proc = procedure.match(line)
+            if local:
+                declared = local.group(1)
+            elif proc:
+                declared = proc.group(2)
+            else:
+                continue
+            for variable in declarations.findall(declared):
+                with self.subTest(line=number, variable=variable):
+                    self.assertNotIn(variable.casefold(), names)
+
     def test_guide_clear_contents_covers_entire_merged_cells(self):
         ns = {'s': 'http://schemas.openxmlformats.org/spreadsheetml/2006/main'}
         with zipfile.ZipFile(ROOT / 'dist' / '面会管理_template.xlsx') as book:
