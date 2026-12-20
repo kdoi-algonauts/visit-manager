@@ -243,6 +243,17 @@ End Function
     if ($engine.Range('L6').Value2 -ne 1) { throw 'Wrong first resident' }
     $guide.Range('B15').Value2 = [datetime]::Today.AddDays(1).ToOADate()
     if ($engine.Range('AG8').Value2 -ne 1) { throw 'Stale daily booking count' }
+    # One traditional booking [10:30,11:00). Both array endpoints and
+    # the accumulated counts must be correct after changing dates.
+    foreach ($col in 'AC','AD','AT') {
+        foreach ($minute in 0,629,630,659,660,1439) {
+            $expected = if ($minute -ge 630 -and $minute -lt 660) { 1 } else { 0 }
+            $actual = $engine.Range($col + ($minute+8)).Value2
+            if ($null -eq $actual -or $actual -ne $expected) { throw "Imos $col minute $minute got $actual" }
+        }
+    }
+    if (!$engine.Range('AP8').HasArray -or $engine.Range('AP638').Value2 -ne 1 -or
+        $engine.Range('AQ668').Value2 -ne 1) { throw 'Missing start/end histogram' }
     Assert-Picker B16 2
     Assert-Layout
     if (!$guide.Rows.Item(5).Hidden -or $guide.Range('B4').Value2 -notlike '*従来*通常*') { throw 'Canonical resident label missing' }
@@ -286,6 +297,7 @@ End Function
         if ([math]::Abs($guide.Rows.Item($r).Top - $stableTop[$r]) -gt 0.5) { throw "Row $r moved on selection" }
     }
     $guide.Range('B15').Value2 = [datetime]::Today.AddDays(2).ToOADate()
+    if ($engine.Range('AD638').Value2 -ne 0) { throw 'Stale occupancy on empty day' }
     if ($engine.Range('AG8').Value2 -ne 0) { throw 'Stale daily booking count' }
     Assert-Picker B16 2
     if ($guide.Range('B16').Value2 -or $guide.Shapes.Item('RegisterVisit').Visible) { throw 'Stale slot' }

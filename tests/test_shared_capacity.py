@@ -1,5 +1,5 @@
 """Shared-capacity schema and navigation contracts (no Office required)."""
-import sys, unittest
+import json, sys, unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 ROOT=Path(__file__).resolve().parents[1]
@@ -9,6 +9,23 @@ import lo_adapter as a
 class SharedCapacityTests(unittest.TestCase):
     def rule(self,id,day="",weekday="",start=9,end=17,aff="ALL",kind="capacity",cap=2):
         return [id,day,weekday,start/24,end/24,aff,kind,cap,""]
+
+    def test_same_histograms_in_both_builds(self):
+        arrays=json.loads((ROOT/'src/capacity_arrays.json').read_text())
+        self.assertEqual(set(arrays),{f"A{c}8:A{c}1448" for c in "LMNOPQRS"})
+        for span,formula in arrays.items():
+            self.assertLessEqual(len(formula),255,span)
+            self.assertIn("FREQUENCY(",formula)
+            self.assertIn("$AK$8:$AK$1447",formula)
+            edge="E" if span[1] in "LNPR" else "F"
+            self.assertIn(f"${edge}$8:${edge}$3007",formula)
+        for script in ("build-windows.ps1","build_libreoffice.py"):
+            self.assertIn("capacity_arrays.json",(ROOT/"src"/script).read_text())
+        grid=json.loads((ROOT/"src/formulas.json").read_text())["氏名検索"]
+        for col,plus,minus in (("AB","AL","AM"),("AC","AN","AO"),("AD","AP","AQ"),("AT","AR","AS")):
+            formula=grid[col+"8"]
+            self.assertIn(f"N({col}7)+{plus}8-{minus}8",formula)
+            self.assertNotIn("予約管理",formula)
 
     def test_global_capacity_rule(self):
         daily=self.rule(1)

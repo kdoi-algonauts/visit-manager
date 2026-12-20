@@ -66,6 +66,13 @@ try {
     $schedule.Range('O8:Q207').FillDown()
     $homeSheet.Range('AA8:AF1447').FillDown()
     $reservations.Range('M8:U3007').FillDown()
+    $reservations.Range('V8:V3007').FillDown()
+    $homeSheet.Range('AK8:AK1447').FillDown()
+    $arrays = Get-Content -Raw -Encoding UTF8 (Join-Path $PSScriptRoot 'capacity_arrays.json') | ConvertFrom-Json
+    foreach ($block in $arrays.PSObject.Properties) {
+        $homeSheet.Range($block.Name).FormulaArray = $block.Value
+    }
+    $homeSheet.Range('AT8:AT1447').FillDown()
     $month.Range('A8:J3007').FillDown()
     $people.Range('A8:G507').ClearContents()
     $schedule.Range('A8:I207').ClearContents()
@@ -152,7 +159,7 @@ try {
     $guide.Range("C1").Formula = '=IF(''氏名検索''!$B$3<>"READY","DB未読込・登録不可",IF(COUNTIFS(''予約管理''!$D$8:$D$3007,"<"&''氏名検索''!$AZ$1,''予約管理''!$J$8:$J$3007,"予約済み")>0,"過去未確定あり",""))'
     $people.Range('H:I').EntireColumn.Hidden = $true
     $guide.Range('G:AA').EntireColumn.Hidden = $true
-    $reservations.Range('M:U').EntireColumn.Hidden = $true
+    $reservations.Range('M:V').EntireColumn.Hidden = $true
     $cal.Range('H:U').EntireColumn.Hidden = $true
     $month.Range('I:J').EntireColumn.Hidden = $true
     try {

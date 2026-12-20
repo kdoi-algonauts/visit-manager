@@ -1,4 +1,4 @@
-# 面会管理 v0.27.0 — 開発プレビュー
+# 面会管理 v0.28.0 — 開発プレビュー
 
 ## v0.25.0 予約ID（非互換変更）
 
@@ -17,7 +17,7 @@
   場所    : C:\面会管理\
   いまの版: なし（はじめてのセットアップ）
 
-最新版 v0.27.0 にします。よろしいですか？ [Y/n]:          ← Enter で最新版
+最新版 v0.28.0 にします。よろしいですか？ [Y/n]:          ← Enter で最新版
 
 はじめてのセットアップです。どちらで始めますか？         ← 初回（db がないとき）だけ
   1) お試し（架空の入居者・予約が入ります。本番には使いません）
@@ -25,7 +25,7 @@
 番号を入力してください: 2
 
 この内容で作成します。
-  版      : v0.27.0
+  版      : v0.28.0
   データ  : 本番（空のデータ）
   場所    : C:\面会管理\
 始めますか？ [Y/n]:                                       ← Enter で開始
@@ -42,7 +42,7 @@
 
 - 作成した版は同じフォルダーの `.visit-manager-version` に記録します。
 - 版の一覧を取得できないとき（ネットワーク制限など）は、版を直接入力できます。
-- 0.27系の最新パッチを選ぶには `setup.cmd v0.27` を使います。公開タグがない場合は中止し、開発中の版には自動で切り替えません。管理者が版を決めて実行するときは、コマンドプロンプトで `setup.cmd v0.27.0` のように指定します（最後の確認は出ます）。開発中の `setup.cmd main` は確認前の変更を含むため、お試し用のフォルダーだけで使ってください。
+- 0.28系の最新パッチを選ぶには `setup.cmd v0.28` を使います。公開タグがない場合は中止し、開発中の版には自動で切り替えません。管理者が版を決めて実行するときは、コマンドプロンプトで `setup.cmd v0.28.0` のように指定します（最後の確認は出ます）。開発中の `setup.cmd main` は確認前の変更を含むため、お試し用のフォルダーだけで使ってください。
 
 管理者向けの注意点として、スクリプトは選んだ版のコードをGitHubから取得して実行します。取得した `VERSION` がタグと一致しない場合は中止します。配布元と [CHANGELOG](CHANGELOG.md) の更新内容を確認してから選んでください。Excelの「VBA プロジェクト オブジェクト モデルへのアクセスを信頼する」が作成時に必要です。設定を自動変更する処理はありません。組織の管理者が作成後に設定を元に戻してください。利用者のPCで作成を許可できない場合は、管理者が作成したブックを配布してください。
 
@@ -98,9 +98,10 @@
 
 ## 基本方針
 - 利用者はExcelまたはLibreOffice Calcの入口画面を開く。Pythonを別途インストールする必要はない設計。
-- DBは共通のCSV。業務上の判定は共通の表計算式（src/build.mjs と src/formulas.json）。
+- DBは共通のCSV。業務上の判定は共通の表計算式（`src/build.mjs` から生成する `src/formulas.json` と `src/capacity_arrays.json`）。
 - UIとCSV入出力は製品ごとに生成する。同一のXLSM内で両方のマクロを自動切替する設計ではない。Windows ExcelはVBA/COM、CalcはネイティブUNO APIを使用する（CalcのPythonスクリプトプロバイダーが必要）。
-- マクロの役割は入出力、DB編集・保存、予約の登録・変更・キャンセル、来訪実績の記録・訂正、画面遷移に限定。
+- 分ごとの在室組数は両形式ともいもす法（差分配列）で集計します。予約管理V列で集計対象を判定し、氏名検索のAL～AS列で開始と終了の件数を集計します。各分の在室組数は前の分に開始組数を足し、終了組数を引いた値です。24時終了は最終分まで在室扱いです。
+- マクロが入出力、DB編集・保存、予約の登録・変更・キャンセル、来訪実績の記録・訂正、画面遷移を担当します。Excelでは氏名検索とボタンの選択状態の保持もVBAで行います。
 
 ## 現時点の成果物・制限
 - dist/面会管理_template.xlsx：架空データによる閲覧・判定デモ。マクロは未埋込、入力に応じて判定するがCSVへの書き戻し不可。デモの参照行数は入居者200行、予約85行、その他DBは30行。
@@ -126,12 +127,12 @@ UTF-8 BOM CSV。db/は運用データ、sample_data/は開発テスト用。
 
 ## 開発と配布
 Gitには src/、schema/、tests/、sample_data/、README.md を管理。生成された実行用ODS/XLSMと実データはGit管理しない。ただし、clone直後にビルドできるよう架空データのみの生成用テンプレート dist/面会管理_template.xlsx は同梱する。
-1. 開発者：判定式（`src/formulas.json`）は `src/build.mjs` が正本。式を変えたら Node だけで `node src/build.mjs --formulas-only` を実行して再生成し、`node src/build.mjs --check` で一致を確認する（artifact-tool は不要）。デモ用の `dist/面会管理_template.xlsx`（レイアウト・書式・入力規則・デモデータ）まで作り直すときだけ、`@oai/artifact-tool` が使える Node 環境で `node src/build.mjs` を実行する。Excel/Calc の生成時は formulas.json の式がテンプレートの式より優先されるので、式だけの変更ならテンプレートの再生成は不要。
+1. 開発者：判定式（`src/formulas.json`、`src/capacity_arrays.json`）は `src/build.mjs` が正本。式を変えたら Node だけで `node src/build.mjs --formulas-only` を実行して再生成し、`node src/build.mjs --check` で一致を確認する（artifact-tool は不要）。デモ用の `dist/面会管理_template.xlsx`（レイアウト・書式・入力規則・デモデータ）まで作り直すときだけ、`@oai/artifact-tool` が使える Node 環境で `node src/build.mjs` を実行する。Excel/Calc の生成時は formulas.json の式がテンプレートの式より優先されるので、式だけの変更ならテンプレートの再生成は不要。
 2. Windows Excel版：PowerShellで ./src/build-windows.ps1（既存出力を置換する場合のみ -Force）。
 3. Calc版：UNOが使用できるPythonで /usr/bin/python3 src/build_libreoffice.py。工程別の所要時間（ファイル読込、数式設定、範囲展開、UI、再計算、保存、マクロ埋込、合計）を表示する。
 4. 生成された面会管理.xlsmまたは面会管理.odsとdb/を同階層に置く。一つの運用環境では一種類のUIを共有して使う。実データをデモCSVで上書きしない。
 5. 使用者は生成済みUIだけを開く。DB読込状態がREADYであることを確認。
-6. リリース：`VERSION`・`CHANGELOG.md`・README冒頭の版を更新したPRをmainにマージし、そのコミットにタグ `v` + VERSION（例 `v0.27.0`）を付ける（GitHubの「Releases」→「Draft a new release」でタグを作成、または `git tag v0.27.0 && git push origin v0.27.0`）。setup.cmd はこのタグだけを一覧に出し、タグと `VERSION` が違う版は取得を中止する。
+6. リリース：`VERSION`・`CHANGELOG.md`・README冒頭の版を更新したPRをmainにマージし、そのコミットにタグ `v` + VERSION（例 `v0.28.0`）を付ける（GitHubの「Releases」→「Draft a new release」でタグを作成、または `git tag v0.28.0 && git push origin v0.28.0`）。setup.cmd はこのタグだけを一覧に出し、タグと `VERSION` が違う版は取得を中止する。
 
 ## テストと運用
 
