@@ -1,7 +1,10 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {Workbook,SpreadsheetFile} from '@oai/artifact-tool';
+// --formulas-only regenerates src/formulas.json without @oai/artifact-tool (no template, no images);
+// --check compares it with the committed file. The full build needs the artifact-tool environment.
+const formulasOnly=process.argv.includes('--formulas-only')||process.argv.includes('--check');
+const {Workbook,SpreadsheetFile}=formulasOnly?await import('./formula_stub.mjs'):await import('@oai/artifact-tool');
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 const version=(await fs.readFile(path.join(root,'VERSION'),'utf8')).trim();
 const w=Workbook.create();
@@ -146,9 +149,15 @@ for(let r=4;r<=11;r++){
   f(guide,'H'+r,`=LEFT(G${r},FIND(" ",G${r}&" ")-1)`);
   f(guide,'G'+(r+1),`=TRIM(MID(G${r},LEN(H${r})+2,250))`);
 }
+// Columns that the Excel/Calc builders fill down from row 8. Row 8 is recorded in formulas.json
+// as well, so that file lists every formula the applications use.
+function fillColumns(sheet,cols,count,rowFormulas){
+  const rows=Array.from({length:count},(_,i)=>rowFormulas(i+8));
+  sheet.getRange(cols[0]+'8:'+cols[cols.length-1]+(7+count)).formulas=rows;
+  cols.forEach((c,j)=>{(allFormulas[sheet.name]??={})[c+'8']=rows[0][j];});
+}
 cell(people,'G7','検索行');
-people.getRange('G8:G107').formulas=Array.from({length:demoPeople},(_,i)=>{
-  const r=i+8;
+fillColumns(people,['G'],demoPeople,r=>{
   const tokens=Array.from({length:8},(_,j)=>{
     const t=`'受付'!$H$${j+4}`;
     return `OR(${t}="",ISNUMBER(FIND(${t},LOWER(B${r}&" "&D${r}&" "&SUBSTITUTE(SUBSTITUTE(C${r}," ",""),"　","")))))`;
@@ -157,18 +166,16 @@ people.getRange('G8:G107').formulas=Array.from({length:demoPeople},(_,i)=>{
 });
 f(ui,'D4','=IF('+ready+',COUNTIF('+P('G')+',">0"),"")');
 cell(visits,'S7','未来予約行');cell(visits,'T7','最終実績用');cell(visits,'M7','更新対象行');
-visits.getRange('S8:T'+(7+demoVisits)).formulas=Array.from({length:demoVisits},(_,i)=>{
- const r=i+8;
+fillColumns(visits,['S','T'],demoVisits,r=>{
  return [`=IF(AND(A${r}<>"",B${r}='氏名検索'!$L$6,D${r}>=TODAY(),J${r}="予約済み"),COUNTIF($S$7:S${r-1},">0")+1,0)`,
  `=IF(AND(A${r}<>"",B${r}='氏名検索'!$L$6,D${r}<=TODAY(),J${r}="実施済み"),D${r},0)`];
 });
-visits.getRange('M8:M'+(7+demoVisits)).formulas=Array.from({length:demoVisits},(_,i)=>{
- const r=i+8;
+fillColumns(visits,['M'],demoVisits,r=>{
  return [
  `=IF(AND(A${r}<>"",B${r}='氏名検索'!$L$6,J${r}="予約済み"),COUNTIF($M$7:M${r-1},">0")+1,0)`];
 });
 cell(schedule,'J7','適用行');cell(schedule,'K7','枠行');
-schedule.getRange('J8:K37').formulas=Array.from({length:30},(_,i)=>{let r=i+8;return ['=IF(AND(A'+r+'<>"",OR(B'+r+'="",B'+r+'=\'氏名検索\'!$B$10),OR(C'+r+'="",C'+r+'=CHOOSE(WEEKDAY(\'氏名検索\'!$B$10,2),"MON","TUE","WED","THU","FRI","SAT","SUN")),OR(F'+r+'="ALL",F'+r+'=\'氏名検索\'!$F$6)),1,0)','=IF(AND(J'+r+'=1,G'+r+'="slot",F'+r+'=\'氏名検索\'!$F$6),COUNTIF($K$7:K'+(r-1)+',">0")+1,0)']});
+fillColumns(schedule,['J','K'],30,r=>{return ['=IF(AND(A'+r+'<>"",OR(B'+r+'="",B'+r+'=\'氏名検索\'!$B$10),OR(C'+r+'="",C'+r+'=CHOOSE(WEEKDAY(\'氏名検索\'!$B$10,2),"MON","TUE","WED","THU","FRI","SAT","SUN")),OR(F'+r+'="ALL",F'+r+'=\'氏名検索\'!$F$6)),1,0)','=IF(AND(J'+r+'=1,G'+r+'="slot",F'+r+'=\'氏名検索\'!$F$6),COUNTIF($K$7:K'+(r-1)+',">0")+1,0)']});
 for(let i=0;i<20;i++){
  let r=17+i, idx=i+1;
  f(ui,'A'+r,'=IF(L'+r+'="","",'+idx+')');
@@ -413,6 +420,25 @@ for(const s of [people,schedule,policy,visits,cal,month]){
  cell(s,'A1','受付へ');s.getRange('A1:B1').format.fill=light;s.getRange('A1:B1').format.rowHeight=23;
 }
 
+// Stable sheet order in formulas.json, whatever order the sheets were first touched in.
+function formulasJson(){
+  const order=['氏名検索','日時管理','受付','月間カレンダー','予約管理','月間予約一覧','入居者管理'];
+  const names=[...order.filter(n=>n in allFormulas),...Object.keys(allFormulas).filter(n=>!order.includes(n))];
+  return JSON.stringify(Object.fromEntries(names.map(n=>[n,allFormulas[n]])),null,2);
+}
+if(formulasOnly){
+  const target=path.join(root,'src','formulas.json');
+  const generated=formulasJson();
+  if(process.argv.includes('--check')){
+    const committed=await fs.readFile(target,'utf8');
+    if(committed!==generated){console.error('src/formulas.json is out of date. Run: node src/build.mjs --formulas-only');process.exit(1);}
+    console.log('src/formulas.json is up to date');
+  }else{
+    await fs.writeFile(target,generated);
+    console.log('wrote src/formulas.json');
+  }
+  process.exit(0);
+}
 console.log('write formula batches');
 for(const [sheet,formulas] of demoFormulas){
  const byCol=new Map();
@@ -521,7 +547,7 @@ cell(cal,"B3",serial("2026-11-01"));w.recalculate();
 assertion("November completed sample count",cal.getRange("F3").values[0][0],24);
 assertion("November first sample completed",month.getRange("H8").values[0][0],"実施済み");
 const prevImage=await w.render({sheetName:cal.name,range:"A1:G54",scale:1,format:"png"});
-await fs.writeFile(path.join(root,"../v0171-november.png"),new Uint8Array(await prevImage.arrayBuffer()));
+await fs.writeFile(path.join(root,"dist/v0171-november.png"),new Uint8Array(await prevImage.arrayBuffer()));
 cell(cal,"B3",serial("2027-02-19"));w.recalculate();
 assertion("future calendar start",month.getRange("B3").values[0][0],serial("2027-02-19"));
 cal.getRange("B3").formulas=[["=TODAY()"]];w.recalculate();
@@ -530,5 +556,5 @@ cell(guide,'B15',serial('2026-12-20'));cell(guide,'B16','10:30～11:00');
 cell(guide,'B4','山');w.recalculate();console.log("stale-search",ui.getRange('L6').values);
 cell(guide,'B4','山田');w.recalculate();
 }
-await fs.writeFile(path.join(root,'src','formulas.json'),JSON.stringify(allFormulas,null,2));
+await fs.writeFile(path.join(root,'src','formulas.json'),formulasJson());
 const output=await SpreadsheetFile.exportXlsx(w);await output.save(path.join(root,'dist','面会管理_template.xlsx'));
