@@ -235,9 +235,21 @@ const totalAt=m=>{
 };
 const capAt=(m,aff)=>{const args=minuteRule(m,'slot',aff);return 'IF('+cnt(args)+'=0,'+unlimited+',IF('+cnt(args)+'=1,'+sum(args)+',0))';};
 const active='AND(ISNUMBER($L$6),ISNUMBER($B$10))';
+// Check the day once before scanning up to 3,000 bookings for every minute.
+// Include all statuses in the gate: the original predicates still decide occupancy.
+f(ui,'AG8','=IF(ISNUMBER($B$10),COUNTIF('+V('D')+',$B$10),0)');
+for(const [row,aff] of [[9,'"ユニット"'],[10,'"従来"'],[11,'$F$6']]){
+ f(ui,'AG'+row,'=IF($AG$8>0,COUNTIFS('+V('D')+',$B$10,'+V('G')+','+aff+'),0)');
+}
+f(ui,'AG12','=COUNTIFS('+S('O')+',1,'+S('G')+',"capacity")');
+f(ui,'AG13','=COUNTIFS('+S('O')+',1,'+S('G')+',"slot",'+S('F')+',$F$6)');
 const minuteFormula=r=>{
  const m='AA'+r;
- return ['=(ROW()-7.5)/1440', '=IF('+active+','+minuteOccupancy(m,'"ユニット"')+',0)', '=IF('+active+','+minuteOccupancy(m,'"従来"')+',0)', '=IF('+active+','+minuteOccupancy(m,null)+',0)', '=IF('+active+',MAX(0,'+totalAt(m)+'-AD'+r+'),0)', '=IF('+active+',MAX(0,'+capAt(m,'$F$6')+'-IF($F$6="ユニット",AB'+r+',IF($F$6="従来",AC'+r+','+minuteOccupancy(m,'$F$6')+'))),0)'];
+ const occupied=(row,aff)=>'IF($AG$'+row+'>0,'+minuteOccupancy(m,aff)+',0)';
+ const remaining=(row,rule,used)=>'MAX(0,IF($AG$'+row+'>0,'+rule+','+unlimited+')-'+used+')';
+ const selected='IF($F$6="ユニット",AB'+r+',IF($F$6="従来",AC'+r+','+occupied(11,'$F$6')+'))';
+ return ['=(ROW()-7.5)/1440', ...[occupied(9,'"ユニット"'),occupied(10,'"従来"'),occupied(8,null),
+   remaining(12,totalAt(m),'AD'+r),remaining(13,capAt(m,'$F$6'),selected)].map(expr=>'=IF('+active+','+expr+',0)')];
 };
 ui.getRange('AA7:AF7').values=[['分','ユニット在室組数','従来在室組数','合計在室組数','共通残枠','選択所属残枠']];
 const capCols=['AA','AB','AC','AD','AE','AF'];

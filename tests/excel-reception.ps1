@@ -19,6 +19,7 @@ function Assert-Layout {
     if ([math]::Abs($height - 32) -gt 1) { throw "Unexpected reception row height $height" }
     foreach ($shape in $guide.Shapes) {
         if (!$shape.Visible) { continue }
+        if ([string]::IsNullOrWhiteSpace($shape.AlternativeText)) { throw "Missing button description: $($shape.Name)" }
         if ($shape.Name -match '^choice_(slot|relation|visitors)_([0-9]+)$') {
             $first = @{ slot=29; relation=99; visitors=105 }[$Matches[1]]
             $expected = $first + [math]::Floor([int]$Matches[2] / 3)
@@ -55,6 +56,8 @@ try {
     Copy-Item -LiteralPath (Join-Path $root 'sample_data/visit_policy.csv') -Destination $db
     $tomorrow = [datetime]::Today.AddDays(1).ToString('yyyy-MM-dd')
     $yesterday = [datetime]::Today.AddDays(-1).ToString('yyyy-MM-dd')
+    # Yesterday + three clear days makes day +3 eligible, but that day is closed.
+    $closedDay = [datetime]::Today.AddDays(3).ToString('yyyy-MM-dd')
     $fixtures = @{
         resident_master = @('1,山田太郎,ヤマダ タロウ,yamada taro,従来,alive,001',
                             '2,山田花子,ヤマダ ハナコ,yamada hanako,ユニット,end_of_life,',
@@ -62,9 +65,11 @@ try {
                             '4,山本夏,ヤマモト ナツ,yamamoto natsu,従来,alive,',
                             '5,未確五郎,ミカク ゴロウ,mikaku goro,従来,alive,')
         visit_schedule = @('1,,,09:00,17:00,ALL,open,,1-2','2,,,10:30,11:00,従来,slot,1,',
-                           '3,,,11:00,11:30,従来,slot,1,',"4,$tomorrow,,13:00,13:30,従来,slot,1,")
+                           '3,,,11:00,11:30,従来,slot,1,',"4,$tomorrow,,13:00,13:30,従来,slot,1,",
+                           "5,$closedDay,,09:00,17:00,ALL,closed,,")
         visit_reservations = @("$($tomorrow.Replace('-',''))1030aaM,3,山本春,$tomorrow,10:30,11:00,従来,子,1,booked,,",
-                               "$($yesterday.Replace('-',''))1030aaM,5,未確五郎,$yesterday,10:30,11:00,従来,子,1,booked,,")
+                               "$($yesterday.Replace('-',''))1030aaM,5,未確五郎,$yesterday,10:30,11:00,従来,子,1,booked,,",
+                               "$($yesterday.Replace('-',''))1100aaM,4,山本夏,$yesterday,11:00,11:30,従来,子,1,completed,,")
     }
     foreach ($name in $fixtures.Keys) {
         $header = Get-Content -LiteralPath (Join-Path $root "sample_data/$name.csv") -TotalCount 1 -Encoding UTF8
@@ -90,7 +95,9 @@ End Function
     $excel = New-Object -ComObject Excel.Application
     $excel.Visible = $true
     $excel.AutomationSecurity = 2 # Follow the user's Excel macro policy.
+    $timer = [Diagnostics.Stopwatch]::StartNew()
     $book = $excel.Workbooks.Open((Join-Path $temp '面会管理.xlsm'))
+    Write-Host "Workbook open: $($timer.ElapsedMilliseconds) ms"
     $guide = $book.Worksheets.Item('受付')
     $engine = $book.Worksheets.Item('氏名検索')
     if ($engine.Range('B3').Value2 -ne 'READY') { throw "Workbook_Open failed: $($engine.Range('B3').Value2)" }
@@ -122,7 +129,17 @@ End Function
         $result = $excel.Run("'$($book.Name)'!TestSaveDb",$n)
         if ($result -ne 'OK') { throw "Saving sheet $n failed: $result" }
     }
+    $note = $book.Worksheets.Item('日時管理').Range('I8')
+    $note.NumberFormat = 'General'
+    $note.Formula = '=1+1'
+    if ($excel.Run("'$($book.Name)'!TestSaveDb",3) -notlike '*数式*') { throw 'Mixed formula range accepted' }
+    $note.NumberFormat = '@'
+    $note.Value2 = '1-2'
+    $mode = $excel.Calculation
+    $timer.Restart()
     $excel.Run("'$($book.Name)'!LoadAll")
+    Write-Host "Database reload: $($timer.ElapsedMilliseconds) ms"
+    if ($mode -ne $excel.Calculation) { throw 'Calculation mode changed on reload' }
     if ($engine.Range('B3').Value2 -ne 'READY' -or $flag.Value2 -cne 'false') { throw 'Policy reload failed' }
     if ([string]$book.Worksheets.Item('入居者管理').Range('G8').Value2 -cne '001' -or
         [string]$book.Worksheets.Item('日時管理').Range('I8').Value2 -cne '1-2') { throw 'Text lost on reload' }
@@ -144,6 +161,11 @@ End Function
         $guide.Range('B4').Value2 = '山'
         Assert-Picker B4 4
         Invoke-Button $key
+        if ($key -eq 'ChooseFourth') {
+            if ($engine.Range('H7').Value2 -ne [datetime]::Today.AddDays(3).ToOADate() -or
+                $guide.Range('B15').Value2 -ne [datetime]::Today.AddDays(4).ToOADate() -or
+                $guide.Range('B16').Value2) { throw 'Incorrect gap, closed day or slot preselection' }
+        }
         if ($key -eq 'ChooseThird') {
             Assert-Picker B9 1
             if ($engine.Range('B13').Value2 -ne "$($tomorrow.Replace('-',''))1030aaM") { throw 'Wrong existing reservation' }
@@ -155,10 +177,13 @@ End Function
     if ($engine.Range('L6').Value2 -ne 2) { throw 'Wrong second resident' }
     Assert-Picker B17 96
     Assert-Picker B18 96
+    $timer.Restart()
     $guide.Range('B4').Value2 = 'yamada'
     Invoke-Button ChooseFirst
+    Write-Host "Search and first available date: $($timer.ElapsedMilliseconds) ms"
     if ($engine.Range('L6').Value2 -ne 1) { throw 'Wrong first resident' }
     $guide.Range('B15').Value2 = [datetime]::Today.AddDays(1).ToOADate()
+    if ($engine.Range('AG8').Value2 -ne 1) { throw 'Stale daily booking count' }
     Assert-Picker B16 2
     Assert-Layout
     if (!$guide.Rows.Item(5).Hidden -or $guide.Range('B4').Value2 -notlike '*従来*通常*') { throw 'Canonical resident label missing' }
@@ -187,6 +212,7 @@ End Function
         if ([math]::Abs($guide.Rows.Item($r).Top - $stableTop[$r]) -gt 0.5) { throw "Row $r moved on selection" }
     }
     $guide.Range('B15').Value2 = [datetime]::Today.AddDays(2).ToOADate()
+    if ($engine.Range('AG8').Value2 -ne 0) { throw 'Stale daily booking count' }
     Assert-Picker B16 2
     if ($guide.Range('B16').Value2 -or $guide.Shapes.Item('RegisterVisit').Visible) { throw 'Stale slot' }
 
