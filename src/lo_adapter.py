@@ -509,6 +509,17 @@ def _backup_locked():
         show_backup_status("最終 "+now.strftime("%m/%d %H:%M"))
 
 
+def set_window_layout(visible):
+    # XLayoutManager belongs to this document frame, not the Calc profile.
+    try:
+        doc().CurrentController.Frame.LayoutManager.setVisible(visible)
+    except Exception as exc:
+        print("Window layout warning:",exc)
+
+def toggle_compact_view(*args):
+    layout=doc().CurrentController.Frame.LayoutManager
+    set_window_layout(not layout.isVisible())
+
 def close_app(*args):
     backup_now()
 
@@ -809,6 +820,7 @@ def load_core():
 
 @action
 def open_app(*args):
+    set_window_layout(False)
     guide()
     load_core()
     guide()
@@ -1372,4 +1384,4 @@ def start_change(*args):
 @action
 def manual_backup(*args):backup_now()
 
-g_exportedScripts=(today_focus,choose_reception,choose_first,choose_second,choose_third,choose_fourth,refresh_calendar_notes,manual_backup,start_change,today_view,today_completed,today_pending,today_no_show,today_double_click,close_app,open_app,guide,calendar_all,home_changed,calendar_previous,calendar_next,calendar_month,calendar_today,calendar_changed,load_all,save_current,add_current,register_visit,cancel_visit,home,people,schedule,policy,reservations,calendar_view,month_view)
+g_exportedScripts=(toggle_compact_view,today_focus,choose_reception,choose_first,choose_second,choose_third,choose_fourth,refresh_calendar_notes,manual_backup,start_change,today_view,today_completed,today_pending,today_no_show,today_double_click,close_app,open_app,guide,calendar_all,home_changed,calendar_previous,calendar_next,calendar_month,calendar_today,calendar_changed,load_all,save_current,add_current,register_visit,cancel_visit,home,people,schedule,policy,reservations,calendar_view,month_view)

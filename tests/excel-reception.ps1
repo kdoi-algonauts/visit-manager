@@ -80,6 +80,16 @@ function Invoke-Choice($key) {
     if (!$guide.Shapes.Item($key).TextFrame.Characters().Text.StartsWith('✓ ')) { throw "Missing selection mark: $key" }
     if ($key -like "choice_slot_*") { Assert-Layout }
 }
+function Assert-WindowMode($compact) {
+    if ($compact) {
+        if (!$excel.DisplayFullScreen -or $excel.DisplayFormulaBar -or $excel.DisplayStatusBar) {
+            throw 'Compact view missing'
+        }
+    } elseif ($excel.DisplayFullScreen -ne $originalFullScreen -or
+              $excel.DisplayFormulaBar -ne $originalFormula -or $excel.DisplayStatusBar -ne $originalStatus) {
+        throw 'Previous Excel view not restored'
+    }
+}
 function Invoke-Button($key) {
     Assert-Layout
     $shape = $guide.Shapes.Item($key)
@@ -187,12 +197,24 @@ End Function
     $excel.Visible = $true
     $excel.AutomationSecurity = 2 # Follow the user's Excel macro policy.
     $timer = [Diagnostics.Stopwatch]::StartNew()
+    $originalFullScreen = $excel.DisplayFullScreen
+    $originalFormula = $excel.DisplayFormulaBar
+    $originalStatus = $excel.DisplayStatusBar
     $appPath = Join-Path $temp '面会管理.xlsm'
     $appHash = (Get-FileHash $appPath).Hash
     $book = $excel.Workbooks.Open($appPath)
     Write-Host "Workbook open: $($timer.ElapsedMilliseconds) ms"
     Write-Host ($excel.Run("'$($book.Name)'!TestMetrics"))
     $guide = $book.Worksheets.Item('受付')
+    Assert-WindowMode $true
+    Invoke-Button ToggleCompactView
+    Assert-WindowMode $false
+    Invoke-Button ToggleCompactView
+    Assert-WindowMode $true
+    $other = $excel.Workbooks.Add()
+    try { Assert-WindowMode $false } finally { $other.Close($false) }
+    $book.Activate()
+    Assert-WindowMode $true
     $engine = $book.Worksheets.Item('氏名検索')
     if ($engine.Range('B3').Value2 -ne 'READY') { throw "Workbook_Open failed: $($engine.Range('B3').Value2)" }
     if ($engine.Range('B11').Formula -notlike '*NOW()*' -or $engine.Range('E40').Formula -like '*NOW()*') {
@@ -399,6 +421,7 @@ End Function
     $book.Saved = $false
     $book.Close()
     $book = $null
+    Assert-WindowMode $false
     if ((Get-FileHash $appPath).Hash -ne $appHash) { throw 'Application file changed' }
     Write-Host 'Excel reception tests passed.'
 } finally {

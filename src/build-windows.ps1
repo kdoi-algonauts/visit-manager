@@ -40,6 +40,15 @@ Private Sub Workbook_Open()
     ShowGuide
     LoadAll
     ShowGuide
+    StartCompactView
+End Sub
+
+Private Sub Workbook_Activate()
+    ApplyCompactView
+End Sub
+
+Private Sub Workbook_Deactivate()
+    RestoreWindowView
 End Sub
 
 Private Sub Workbook_BeforeSave(ByVal SaveAsUI As Boolean, Cancel As Boolean)
@@ -48,6 +57,7 @@ Private Sub Workbook_BeforeSave(ByVal SaveAsUI As Boolean, Cancel As Boolean)
 End Sub
 
 Private Sub Workbook_BeforeClose(Cancel As Boolean)
+    StopCompactView
     BackupNow
     CancelScheduledBackup
     ' Suppress only this workbook's prompt, after the backup status has changed.
@@ -229,7 +239,8 @@ End Sub
     Add-Button $today "C3:D3" "未に戻す" "TodayPending"
     Add-Button $today "E3:F3" "来訪を確認" "TodayCompleted"
     Add-Button $today "G3:I3" "来訪なし" "TodayNoShow"
-    Add-Button $guide "A1:B1" "本日の予定" "ShowToday"
+    Add-Button $guide "A1" "本日の予定" "ShowToday"
+    Add-Button $guide "B1" "表示切替" "ToggleCompactView"
     $stage = '日付・入力規則の設定'
     $people.Range('H:I').EntireColumn.Hidden = $true
     $guide.Range('G:AA').EntireColumn.Hidden = $true

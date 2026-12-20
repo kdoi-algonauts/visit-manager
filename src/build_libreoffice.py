@@ -121,7 +121,8 @@ def configure(d):
     button(8,"C3:D3","未に戻す","today_pending")
     button(8,"E3:F3","来訪を確認","today_completed")
     button(8,"G3:I3","来訪なし","today_no_show")
-    button(7,"A1:B1","本日の予定","today_view")
+    button(7,"A1","本日の予定","today_view")
+    button(7,"B1","表示切替","toggle_compact_view")
     for i in (1,2):
         button(i,"B4","新規追加","add_current");button(i,"C4","DB保存","save_current");button(i,"D4","戻る","home")
     sh[3].getCellRangeByName("B4").String=""
