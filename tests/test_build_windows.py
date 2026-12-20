@@ -109,3 +109,30 @@ class CalendarExcelTests(unittest.TestCase):
         self.assertIn('U8:U3007',vb)
         self.assertIn('keys(CStr(data(i, 21)))',vb)
         self.assertLess(vb.index('Then sh.Unprotect',vb.index('Public Sub RefreshCalendarNotes')),vb.index('SetBookingNote booking, message'))
+
+
+class ReceptionExcelTests(unittest.TestCase):
+    def test_picker_sources_match_template(self):
+        vb = (ROOT/'src/vba/Database.bas').read_text()
+        constants = dict(re.findall(r'Private Const (\w+) As String = "(B\d+)"', vb))
+        pairs = re.findall(r'^    RefreshPicker ("B4"|\w+), "([^"]+)", (?:True|False)$', vb, re.M)
+        actual = {constants.get(field, field.strip('"')): source for field, source in pairs}
+        self.assertEqual(set(actual), {'B4','B9','B15','B16','B17','B18'})
+        with zipfile.ZipFile(ROOT/'dist'/'面会管理_template.xlsx') as z:
+            sheet = ET.fromstring(z.read('xl/worksheets/sheet1.xml'))
+        for field, source in actual.items():
+            rule = sheet.find(f'.//{{*}}dataValidation[@sqref="{field}"]')
+            self.assertEqual(rule.findtext('{*}formula1').replace('$',''), source)
+        self.assertIn('source.Resize(n, 1)', vb)
+
+    def test_choice_buttons_and_handlers(self):
+        vb = (ROOT/'src/vba/Database.bas').read_text()
+        ps = (ROOT/'src/build-windows.ps1').read_text(encoding='utf-8-sig')
+        self.assertIn('btn.Placement = xlFreeFloating', vb)
+        self.assertNotRegex(vb, r'sh\.Rows\("\d+"\)')
+        for index, name in enumerate(('ChooseFirst','ChooseSecond','ChooseThird','ChooseFourth'), 1):
+            self.assertIn(f'Public Sub {name}()', vb)
+            self.assertIn(f'ChooseResident {index}, "{name}"', vb)
+            self.assertIn(f'"" "{name}"', ps)
+        for file in ('setup.cmd','src/install-windows.ps1','src/build-windows.ps1'):
+            self.assertNotIn('excel-reception.ps1', (ROOT/file).read_text())

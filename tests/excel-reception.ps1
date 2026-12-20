@@ -1,0 +1,94 @@
+﻿# Developer-only integration test. Build a disposable workbook with isolated CSVs.
+$ErrorActionPreference = 'Stop'
+$root = Split-Path -Parent $PSScriptRoot
+$temp = Join-Path ([IO.Path]::GetTempPath()) ('visit-test-' + [guid]::NewGuid())
+$excel = $null
+$book = $null
+function Assert-Picker($field, $count) {
+    $rule = $guide.Range($field).Validation
+    if ($rule.Type -ne 3 -or !$rule.InCellDropdown) { throw "$field dropdown unavailable" }
+    $source = $guide.Range($rule.Formula1.TrimStart('='))
+    if ($source.Rows.Count -ne $count) { throw "$field expected $count choices, got $($rule.Formula1)" }
+    foreach ($cell in $source.Cells) {
+        if ([string]::IsNullOrEmpty($cell.Value2)) { throw "$field empty choice at $($cell.Address())" }
+    }
+}
+function Invoke-Button($key) {
+    $shape = $guide.Shapes.Item($key)
+    if (!$shape.Visible -or $shape.Height -lt 10 -or $shape.Width -lt 50 -or
+        $shape.TopLeftCell.EntireRow.Hidden -or $shape.OnAction -notlike "*$key") {
+        throw "Missing or collapsed button: $key"
+    }
+    $excel.Run("'$($book.Name)'!$key")
+}
+try {
+    $db = Join-Path $temp 'db'
+    [void][IO.Directory]::CreateDirectory($db)
+    foreach ($dir in 'src','dist') {
+        Copy-Item -LiteralPath (Join-Path $root $dir) -Destination $temp -Recurse
+    }
+    Copy-Item -LiteralPath (Join-Path $root 'sample_data/visit_policy.csv') -Destination $db
+    $tomorrow = [datetime]::Today.AddDays(1).ToString('yyyy-MM-dd')
+    $fixtures = @{
+        resident_master = @('1,山田太郎,ヤマダ タロウ,yamada taro,従来,alive',
+                            '2,山田花子,ヤマダ ハナコ,yamada hanako,ユニット,end_of_life',
+                            '3,山本春,ヤマモト ハル,yamamoto haru,従来,alive',
+                            '4,山本夏,ヤマモト ナツ,yamamoto natsu,従来,alive')
+        visit_schedule = @('1,,,09:00,17:00,ALL,open,,','2,,,10:30,11:00,従来,slot,1,',
+                           '3,,,11:00,11:30,従来,slot,1,',"4,$tomorrow,,13:00,13:30,従来,slot,1,")
+        visit_reservations = @("1,3,山本春,$tomorrow,10:30,11:00,従来,子,1,booked,,")
+    }
+    foreach ($name in $fixtures.Keys) {
+        $header = Get-Content -LiteralPath (Join-Path $root "sample_data/$name.csv") -TotalCount 1 -Encoding UTF8
+        [IO.File]::WriteAllLines((Join-Path $db "$name.csv"),[string[]](@($header)+$fixtures[$name]),[Text.Encoding]::UTF8)
+    }
+    & (Join-Path $temp 'src/build-windows.ps1')
+    $excel = New-Object -ComObject Excel.Application
+    $excel.Visible = $true
+    $excel.AutomationSecurity = 2 # Follow the user's Excel macro policy.
+    $book = $excel.Workbooks.Open((Join-Path $temp '面会管理.xlsm'))
+    $guide = $book.Worksheets.Item('受付')
+    $engine = $book.Worksheets.Item('氏名検索')
+    if ($engine.Range('B3').Value2 -ne 'READY') { throw 'Workbook_Open failed. Check Excel macro policy.' }
+    $guide.Activate()
+    foreach ($key in 'ChooseFourth','ChooseThird') {
+        $guide.Range('B4').Value2 = '山'
+        Assert-Picker B4 4
+        Invoke-Button $key
+        if ($key -eq 'ChooseThird') {
+            Assert-Picker B9 1
+            if ($engine.Range('B13').Value2 -ne 1) { throw 'Wrong existing reservation' }
+        } elseif ($engine.Range('L6').Value2 -ne 4) { throw 'Wrong fourth resident' }
+    }
+    $guide.Range('B4').Value2 = 'ヤマダ'
+    Assert-Picker B4 2
+    Invoke-Button ChooseSecond
+    if ($engine.Range('L6').Value2 -ne 2) { throw 'Wrong second resident' }
+    Assert-Picker B17 96
+    Assert-Picker B18 96
+    $guide.Range('B4').Value2 = 'yamada'
+    Invoke-Button ChooseFirst
+    if ($engine.Range('L6').Value2 -ne 1) { throw 'Wrong first resident' }
+    $guide.Range('B15').Value2 = [datetime]::Today.AddDays(1).ToOADate()
+    Assert-Picker B16 3
+    $guide.Range('B16').Value2 = '13:00～13:30'
+    if (!$guide.Range('B16').Validation.Value -or
+        [math]::Abs([double]$engine.Range('D10').Value2 - 13/24) -gt 0.000001 -or
+        [math]::Abs([double]$engine.Range('F10').Value2 - 13.5/24) -gt 0.000001) {
+        throw 'Slot did not resolve to the expected times'
+    }
+    Assert-Picker B20 7
+    Assert-Picker B21 3
+    $guide.Range('B20').Value2 = '子'
+    $guide.Range('B21').Value2 = [double]2
+    if (!$guide.Shapes.Item('RegisterVisit').Visible) { throw 'Confirmation hidden' }
+    $guide.Range('B15').Value2 = [datetime]::Today.AddDays(2).ToOADate()
+    Assert-Picker B16 2
+    if ($guide.Range('B16').Value2 -or $guide.Shapes.Item('RegisterVisit').Visible) { throw 'Stale slot' }
+    Write-Host 'Excel reception tests passed.'
+} finally {
+    if ($null -ne $excel) { $excel.EnableEvents = $false }
+    if ($null -ne $book) { $book.Close($false) }
+    if ($null -ne $excel) { $excel.Quit() }
+    Remove-Item -LiteralPath $temp -Recurse -Force -ErrorAction SilentlyContinue
+}

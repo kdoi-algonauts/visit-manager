@@ -1,4 +1,4 @@
-# 面会管理 v0.23.0 — 開発プレビュー
+# 面会管理 v0.23.1 — 開発プレビュー
 
 ## Windowsでのセットアップと更新
 
@@ -93,6 +93,14 @@ UNOが使える環境で次のコマンドを実行します。
 python3 src/schema_sync.py --check
 /usr/bin/python3 -m unittest discover -s tests
 ```
+
+Excel版を改修したら、Windows版デスクトップExcelのある開発PCで次の結合テストも実行します。VBAの作成とマクロの実行が許可された環境が必要です。
+
+```powershell
+powershell -NoProfile -File tests/excel-reception.ps1
+```
+
+一時フォルダーに架空のCSVと新しいXLSMを作り、Excelで4つの候補ボタンの表示と登録マクロ、既存予約、希望日による時間枠の増減、看取りの開始・終了、続柄・人数、確定ボタンを検査します。運用中のブックやDBには触れません。利用者のセットアップではこのテストを実行しません。
 
 排他制御・バックアップ・年別退避・実機確認は [運用手順](OPERATIONS.md)、変更履歴は [CHANGELOG](CHANGELOG.md) を参照してください。
 
