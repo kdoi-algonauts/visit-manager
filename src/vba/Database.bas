@@ -190,13 +190,14 @@ End Function
 Private Sub ValidateRow(ByVal n As Long, ByVal a As Variant)
     Dim s As String
     If n = 2 Then
-        If Len(Trim$(a(2))) = 0 Or (a(ResidentAffiliation) <> "従来" And a(ResidentAffiliation) <> "ユニット") Then Err.Raise 5, , "Name or affiliation invalid."
+        If Len(Trim$(a(2))) = 0 Then Err.Raise 5, , "Name or affiliation invalid."
+        If Not IsAffiliation(a(ResidentAffiliation)) Then Err.Raise 5, , "入居者の所属「" & a(ResidentAffiliation) & "」が制約設定の所属（affiliations）にありません。"
         If InStr("|alive|end_of_life|hospitalized|discharged|deceased|", "|" & a(ResidentStatus) & "|") = 0 Then Err.Raise 5, , "Resident status invalid."
     ElseIf n = 3 Then
         If a(2) <> "" And a(3) <> "" Then Err.Raise 5, , "Supply date or weekday, not both."
         If a(3) <> "" And InStr("|MON|TUE|WED|THU|FRI|SAT|SUN|", "|" & a(3) & "|") = 0 Then Err.Raise 5, , "Invalid weekday."
         If a(4) = "" Or a(5) = "" Or a(4) >= a(5) Then Err.Raise 5, , "Time range invalid."
-        If InStr("|ALL|従来|ユニット|", "|" & a(6) & "|") = 0 Then Err.Raise 5, , "Affiliation invalid."
+        If a(6) <> "ALL" And Not IsAffiliation(a(6)) Then Err.Raise 5, , "日時管理の所属「" & a(6) & "」が制約設定の所属（affiliations）にありません。"
         If InStr("|open|slot|closed|", "|" & a(7) & "|") = 0 Then Err.Raise 5, , "Rule type invalid."
         If a(7) = "slot" Then
             If a(6) = "ALL" Or a(8) = "" Then Err.Raise 5, , "slot requires explicit affiliation and positive capacity."
@@ -212,6 +213,8 @@ Private Sub ValidateRow(ByVal n As Long, ByVal a As Variant)
                 Call PositiveInt(a(2))
             Case "relationship_options"
                 Call RelationshipChoices(CStr(a(2)))
+            Case "affiliations"
+                Call AffiliationChoices(CStr(a(2)))
             Case "max_visitors"
                 If PositiveInt(a(2)) > 32767 Then Err.Raise 5, , "人数上限がリストの表示可能件数を超えています。"
             Case "booking_horizon_days"
@@ -232,7 +235,7 @@ Private Sub ValidateRow(ByVal n As Long, ByVal a As Variant)
     ElseIf n = 5 Then
         If a(2) = "" Or a(3) = "" Or a(4) = "" Or a(5) = "" Or a(6) = "" Or a(5) >= a(6) Or a(9) = "" Then Err.Raise 5, , "Incomplete reservation."
         If Application.CountIf(W(2).Range("A8:A507"), CDbl(a(2))) <> 1 Then Err.Raise 5, , "Unknown resident ID."
-        If a(7) <> "従来" And a(7) <> "ユニット" Then Err.Raise 5, , "Invalid affiliation."
+        If Len(Trim$(a(7))) = 0 Then Err.Raise 5, , "Invalid affiliation."
         If Len(Trim$(a(8))) = 0 Then Err.Raise 5, , "Relationship required."
         If InStr("|booked|completed|cancelled|no_show|", "|" & a(10) & "|") = 0 Then Err.Raise 5, , "Invalid reservation status."
     End If
@@ -263,22 +266,75 @@ Private Function Canonical(ByVal n As Long) As String
             s = s & vbCrLf
         End If
     Next
-    If n = 4 And ids.Count <> 7 Then Err.Raise 5, , "visit_policy.csv の設定は7件必要です。sample_data の設定キーと照合してください。"
+    If n = 4 And ids.Count - IIf(ids.Exists("affiliations"), 1, 0) <> 7 Then Err.Raise 5, , "visit_policy.csv の設定は7件必要です。sample_data の設定キーと照合してください。"
     Canonical = s
 End Function
-Private Function RelationshipChoices(ByVal raw As String) As Variant
+Private Function ChoiceList(ByVal raw As String, ByVal label As String) As Variant
     Dim choices As Variant, optionName As Variant, seen As Object, item As String
     Set seen = CreateObject("Scripting.Dictionary")
-    If Len(raw) = 0 Then Err.Raise 5, , "続柄を設定してください。"
+    If Len(raw) = 0 Then Err.Raise 5, , label & "を設定してください。"
     choices = Split(raw, "|")
     For Each optionName In choices
         item = SafeString(optionName)
-        If item = "" Or item <> Trim$(item) Or Left$(item, 1) = "　" Or Right$(item, 1) = "　" Then Err.Raise 5, , "続柄は前後の空白や空の項目を除き、半角 | で区切ってください。"
-        If seen.Exists(item) Then Err.Raise 5, , "続柄の選択肢が重複しています。"
+        If item = "" Or item <> Trim$(item) Or Left$(item, 1) = "　" Or Right$(item, 1) = "　" Then Err.Raise 5, , label & "は前後の空白や空の項目を除き、半角 | で区切ってください。"
+        If seen.Exists(item) Then Err.Raise 5, , label & "の選択肢が重複しています。"
         seen.Add item, True
     Next
-    RelationshipChoices = choices
+    ChoiceList = choices
 End Function
+Private Function RelationshipChoices(ByVal raw As String) As Variant
+    RelationshipChoices = ChoiceList(raw, "続柄")
+End Function
+Private Function AffiliationChoices(ByVal raw As String) As Variant
+    Dim choices As Variant, i As Long
+    choices = ChoiceList(raw, "所属")
+    For i = 0 To UBound(choices)
+        If choices(i) = "ALL" Then Err.Raise 5, , "所属に ALL は使えません（日時管理で全所属を表す予約語です）。"
+    Next
+    AffiliationChoices = choices
+End Function
+' Affiliations from the policy sheet; the original two units when the key is absent.
+Private Function Affiliations() As Variant
+    Dim hit As Variant
+    hit = Application.Match("affiliations", W(4).Range("A8:A20"), 0)
+    If IsError(hit) Then
+        Affiliations = Array("従来", "ユニット")
+    Else
+        Affiliations = AffiliationChoices(CStr(W(4).Cells(CLng(hit) + 7, 2).Value2))
+    End If
+End Function
+Private Function IsAffiliation(ByVal value As String) As Boolean
+    Dim item As Variant
+    For Each item In Affiliations()
+        If CStr(item) = value Then IsAffiliation = True: Exit Function
+    Next
+End Function
+Private Sub ConfigureAffiliationLists()
+    Dim choices As Variant, reason As String
+    choices = Affiliations()
+    On Error GoTo Failed
+    W(2).Unprotect
+    W(3).Unprotect
+    SetListValidation W(2).Range("E8:E507"), Join(choices, ",")
+    SetListValidation W(3).Range("F8:F207"), "ALL," & Join(choices, ",")
+    W(2).Protect UserInterfaceOnly:=True
+    W(3).Protect UserInterfaceOnly:=True
+    Exit Sub
+Failed:
+    reason = Err.Description
+    W(2).Protect UserInterfaceOnly:=True
+    W(3).Protect UserInterfaceOnly:=True
+    Err.Raise 5, , reason
+End Sub
+Private Sub SetListValidation(ByVal target As Range, ByVal items As String)
+    With target.Validation
+        .Delete
+        .Add Type:=xlValidateList, AlertStyle:=xlValidAlertStop, Formula1:=items
+        .InCellDropdown = True
+        .ShowError = True
+        .ErrorMessage = "制約設定の所属（affiliations）から選んでください。"
+    End With
+End Sub
 
 Private Function PolicySetting(ByVal key As String) As Variant
     Dim hit As Variant
@@ -386,11 +442,15 @@ Public Sub LoadAll()
     ClearNext
     For n = 2 To 5
         ReadDb n
-        snapshots(n) = Canonical(n)
         diskSnapshots(n) = ReadText(DbPath(n))
+    Next
+    ' Validate after every sheet is filled: residents and times check the policy's affiliations.
+    For n = 2 To 5
+        snapshots(n) = Canonical(n)
     Next
     ConfigurePolicyLists
     ConfigureVisitorLists
+    ConfigureAffiliationLists
     W(1).Range("B3").Value2 = "READY"
     loaded = True
     ReleaseDbLock
@@ -465,9 +525,17 @@ Public Sub SaveCurrent()
             End If
         Next
     End If
+    If n = 4 Then
+        ' Existing residents and time rules must still use a listed affiliation.
+        Call Canonical(2)
+        Call Canonical(3)
+    End If
     If Not WarnSettings(n) Then Exit Sub
     SaveDb n
-    If n = 4 Then ConfigureVisitorLists
+    If n = 4 Then
+        ConfigureVisitorLists
+        ConfigureAffiliationLists
+    End If
     If n = 2 Then
         autoBusy = True
         W(8).Range("B4:F4").ClearContents

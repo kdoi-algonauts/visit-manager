@@ -28,7 +28,8 @@ if ($initialize) {
         }
     }
     $keys = @(Import-Csv -LiteralPath (Join-Path $db 'visit_policy.csv') -Encoding UTF8 | ForEach-Object { $_.key })
-    foreach ($item in (Import-Csv -LiteralPath (Join-Path $sample 'visit_policy.csv') -Encoding UTF8)) {
+    # affiliations is optional: without it the workbook uses 従来 and ユニット.
+    foreach ($item in (Import-Csv -LiteralPath (Join-Path $sample 'visit_policy.csv') -Encoding UTF8 | Where-Object { $_.key -cne 'affiliations' })) {
         if ($keys -cnotcontains $item.key) { throw "visit_policy.csv に $($item.key) がありません。管理者にご確認ください。" }
     }
 }

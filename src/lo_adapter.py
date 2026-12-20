@@ -29,7 +29,9 @@ RESIDENT = {'alive': '通常', 'end_of_life': '看取り', 'hospitalized': '入�
 VISIT = {'booked': '予約済み', 'completed': '実施済み', 'cancelled': '取消', 'no_show': '来訪なし'}
 RECEPTION = {'VisitDateCell': 'B15', 'SlotCell': 'B16', 'StartCell': 'B17', 'EndCell': 'B18', 'RelationCell': 'B20', 'VisitorsCell': 'B21', 'BookingCell': 'B9', 'ChangeIdCell': 'X4'}
 EPOCH = date(1899,12,30)
-AFF = ("従来","ユニット")
+AFF = ("従来","ユニット")  # default when visit_policy.csv has no affiliations key
+OPTIONAL_POLICY_KEYS = ("affiliations",)
+REQUIRED_POLICY_COUNT = 7
 
 def doc():
     return XSCRIPTCONTEXT.getDocument()
@@ -114,13 +116,29 @@ def read_rows(i):
     return [tuple(decode(3,3,v) if i==2 and r[0]=="booking_end_date" and j==1 and v else decode(i,j,v)
                   for j,v in enumerate(r)) for r in rows[1:]]
 
-def relationship_options(value):
+def choice_list(value, label):
     options = text(value).split("|")
     if any(not option or text(option) != option.strip(" 　") for option in options):
-        raise ValueError("続柄は前後の空白や空の項目を除き、半角 | で区切ってください。")
+        raise ValueError(f"{label}は前後の空白や空の項目を除き、半角 | で区切ってください。")
     if len(set(options)) != len(options):
-        raise ValueError("続柄の選択肢が重複しています。")
+        raise ValueError(f"{label}の選択肢が重複しています。")
     return options
+
+def relationship_options(value):
+    return choice_list(value, "続柄")
+
+def affiliation_options(value):
+    options = choice_list(value, "所属")
+    if "ALL" in options:
+        raise ValueError("所属に ALL は使えません（日時管理で全所属を表す予約語です）。")
+    return tuple(options)
+
+def policy_affiliations(rows):
+    """Affiliation choices from policy rows (CSV text or sheet values); default if absent."""
+    for key, value, *_ in rows:
+        if key == "affiliations":
+            return affiliation_options(value)
+    return AFF
 
 def visitor_limit(value):
     limit = positive(value)
@@ -141,19 +159,19 @@ def check_visitors(rows, relation, count):
         raise ValueError(f"人数は1～{limit}名までです。")
     return count
 
-def validate(i,rows,resident_ids=None):
+def validate(i,rows,resident_ids=None,affiliations=AFF):
     ids=set(); result=[]
     for r in rows:
         a=tuple(encode(3,3,v) if i==2 and r[0]=="booking_end_date" and j==1 and v!="" else encode(i,j,v) for j,v in enumerate(r))
         if not a[0] or a[0] in ids: raise ValueError("ID/キー重複または未入力")
         ids.add(a[0])
         if i==0:
-            if not a[1].strip() or a[AFFILIATION_COL] not in AFF or a[STATUS_COL] not in RESIDENT: raise ValueError("入居者の属性不正")
+            if not a[1].strip() or a[AFFILIATION_COL] not in affiliations or a[STATUS_COL] not in RESIDENT: raise ValueError("入居者の属性不正")
         elif i==1:
             if a[1] and a[2]: raise ValueError("日付・曜日は排他")
             if a[2] not in ("","MON","TUE","WED","THU","FRI","SAT","SUN"): raise ValueError("曜日不正")
             if not a[3] or not a[4] or a[3]>=a[4]: raise ValueError("時間帯不正")
-            if a[5] not in ("ALL",*AFF) or a[6] not in ("open","slot","closed"): raise ValueError("所属・ルール不正")
+            if a[5] not in ("ALL",*affiliations) or a[6] not in ("open","slot","closed"): raise ValueError("所属・ルール不正")
             if (a[6]=="slot" and (a[5]=="ALL" or not a[7])) or (a[6]!="slot" and a[7]): raise ValueError("定員設定不正")
         elif i==2:
             if a[0]=="min_gap_days":
@@ -161,6 +179,7 @@ def validate(i,rows,resident_ids=None):
             elif a[0]=="max_future_bookings": positive(a[1])
             elif a[0]=="relationship_options": relationship_options(a[1])
             elif a[0]=="max_visitors": visitor_limit(a[1])
+            elif a[0]=="affiliations": affiliation_options(a[1])
             elif a[0]=="gap_mode":
                 if a[1] not in ("clear_days","date_difference"): raise ValueError("間隔モード不正")
             elif a[0]=="booking_horizon_days":
@@ -169,14 +188,15 @@ def validate(i,rows,resident_ids=None):
                 if a[1] and date.fromisoformat(a[1]).isoformat()!=a[1]:raise ValueError("予約可能最終日不正")
             else: raise ValueError("設定キー不正")
         else:
-            if not all(a[j] for j in (1,2,3,4,5,6,7,8,9)) or a[4]>=a[5] or a[6] not in AFF or a[9] not in VISIT: raise ValueError("予約データ不正")
+            if not all(a[j] for j in (1,2,3,4,5,6,7,8,9)) or a[4]>=a[5] or a[9] not in VISIT: raise ValueError("予約データ不正")
             if resident_ids is not None and a[1] not in resident_ids: raise ValueError("入居者ID不明")
         result.append(a)
-    if i==2 and len(ids)!=7: raise ValueError("visit_policy.csv の設定は7件必要です。sample_data の設定キーと照合してください。")
+    if i==2 and len(ids-set(OPTIONAL_POLICY_KEYS))!=REQUIRED_POLICY_COUNT: raise ValueError("visit_policy.csv の設定は7件必要です。sample_data の設定キーと照合してください。")
     return result
 
 def validated(i,rows):
-    return validate(i,rows,{str(positive(r[0])) for r in raw_rows(0)} if i==3 else None)
+    return validate(i,rows,{str(positive(r[0])) for r in raw_rows(0)} if i==3 else None,
+                    policy_affiliations(raw_rows(2)) if i in (0,1) else AFF)
 
 def put(i,rows):
     width=len(HEADERS[i])
@@ -254,7 +274,8 @@ def _write_locked(i):
 def persisted_rows():
     rows=[read_rows(i) for i in range(4)]
     ids={str(positive(r[0])) for r in rows[0]}
-    for i,r in enumerate(rows):validate(i,r,ids if i==3 else None)
+    affiliations=policy_affiliations(rows[2])
+    for i,r in enumerate(rows):validate(i,r,ids if i==3 else None,affiliations)
     return rows
 
 def month_end(day):
@@ -507,6 +528,19 @@ def configure_visitor_lists(rows):
         rule.ErrorMessage = "現在のリストから選んでください。"
         target.Validation = rule
 
+def configure_affiliation_lists(affiliations):
+    """Drop-downs on the resident and time sheets follow the policy's affiliations."""
+    for n,span,choices in ((1,"E8:E507",affiliations),(2,"F8:F207",("ALL",*affiliations))):
+        target=cell(n,span)
+        rule=target.Validation
+        rule.Type=uno.Enum("com.sun.star.sheet.ValidationType","LIST")
+        rule.setFormula1(";".join('"'+c.replace('"','""')+'"' for c in choices))
+        rule.ShowList=1
+        rule.ShowErrorMessage=True
+        rule.ErrorAlertStyle=uno.Enum("com.sun.star.sheet.ValidationAlertStyle","STOP")
+        rule.ErrorMessage="制約設定の所属（affiliations）から選んでください。"
+        target.Validation=rule
+
 def policy_lists():
     ranges={"min_gap_days":"$E$8:$E$38","gap_mode":"$F$8:$F$9","max_future_bookings":"$G$8:$G$17"}
     for row in range(8,21):
@@ -546,10 +580,12 @@ def load_core():
         with db_lock():
             allrows=[read_rows(i) for i in range(4)]
             _baseline=fingerprint()
+        affiliations=policy_affiliations(allrows[2])
         for i,rows in enumerate(allrows):
-            validate(i,rows,{str(positive(r[0])) for r in allrows[0]} if i==3 else None)
+            validate(i,rows,{str(positive(r[0])) for r in allrows[0]} if i==3 else None,affiliations)
         for i,rows in enumerate(allrows): put(i,rows)
         configure_visitor_lists(allrows[2])
+        configure_affiliation_lists(affiliations)
         try:policy_lists()
         except Exception as exc: print("Policy list warning:",exc)
         cell(0,"B3").String="READY"
@@ -581,10 +617,18 @@ def save_current(*args):
         if i==0:
             ids={r[0] for r in raw_rows(0)}
             if any(r[1] not in ids for r in raw_rows(3)):raise ValueError("予約履歴のある入居者IDを削除できません。")
+        if i==2:
+            # Existing residents and time rules must still use a listed affiliation.
+            affiliations=policy_affiliations(raw_rows(2))
+            for j,label in ((0,"入居者管理"),(1,"日時管理")):
+                try:validate(j,raw_rows(j),affiliations=affiliations)
+                except ValueError as exc:raise ValueError(f"{label}に新しい所属一覧にない値があります: {exc}") from exc
         warnings=change_warnings(i,raw_rows(i),raw_rows(0),raw_rows(3))
         if warnings and not confirm("既存予約への影響を確認してください:\n"+"\n".join(warnings[:10])+"\n保存しますか？"):return
     write(i)
-    if i==2:configure_visitor_lists(raw_rows(2))
+    if i==2:
+        configure_visitor_lists(raw_rows(2))
+        configure_affiliation_lists(policy_affiliations(raw_rows(2)))
     if i==0:
         input_cell("B4").String="";reset_name_input()
     else:refresh_next()

@@ -6,3 +6,4 @@ booking_horizon_days,90,本日から予約できる日数（空欄は上限な�
 booking_end_date,,予約可能最終日 YYYY-MM-DD（空欄は上限なし）
 relationship_options,配偶者|子|孫|兄弟姉妹|親族|友人|その他,続柄の候補（半角 | 区切り・表示順）
 max_visitors,3,1組あたりの人数上限（看取りを含む）
+affiliations,従来|ユニット,所属の候補（半角 | 区切り・表示順。ALLは使用不可）
