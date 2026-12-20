@@ -60,7 +60,13 @@ try {
     function Add-Button($sheet, $address, $caption, $action) {
         $range = $sheet.Range($address)
         $btn = $sheet.Buttons().Add($range.Left + 1, $range.Top + 1, $range.Width - 2, $range.Height - 2)
-        $btn.Caption = $caption; $btn.OnAction = $action; $btn.Name = $action; $btn.Placement = 1
+        $btn.Caption = $caption; $btn.OnAction = $action; $btn.Name = $action
+        $btn.Placement = 1
+        if ($sheet.Name -eq '受付' -and $range.Row -ge 6) {
+            # Avoid collapsing controls when hiding their rows.
+            $btn.Placement = 3
+            $btn.Visible = $false
+        }
     }
     foreach($sheet in @($people,$schedule)) {
         Add-Button $sheet 'B4' '新規追加' 'AddCurrent'

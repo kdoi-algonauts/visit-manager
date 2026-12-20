@@ -287,12 +287,12 @@ Private Function PolicySetting(ByVal key As String) As Variant
     PolicySetting = W(4).Cells(CLng(hit) + 7, 2).Value2
 End Function
 
-Private Sub InstallVisitorList(ByVal address As String, ByVal source As Range)
+Private Sub InstallReceptionList(ByVal address As String, ByVal source As Range, Optional ByVal strict As Boolean = True)
     With W(8).Range(address).MergeArea.Validation
         .Delete
         .Add Type:=xlValidateList, AlertStyle:=xlValidAlertStop, Formula1:="=" & source.Address
         .InCellDropdown = True
-        .ShowError = True
+        .ShowError = strict
         .ErrorMessage = "現在のリストから選んでください。"
     End With
 End Sub
@@ -311,8 +311,8 @@ Private Sub ConfigureVisitorLists()
         numbers(i, 1) = i
     Next
     W(8).Range("U40").Resize(limit, 1).Value2 = numbers
-    InstallVisitorList RelationCell, W(8).Range("T40").Resize(UBound(choices) + 1, 1)
-    InstallVisitorList VisitorsCell, W(8).Range("U40").Resize(limit, 1)
+    InstallReceptionList RelationCell, W(8).Range("T40").Resize(UBound(choices) + 1, 1)
+    InstallReceptionList VisitorsCell, W(8).Range("U40").Resize(limit, 1)
     W(8).Protect UserInterfaceOnly:=True
     Exit Sub
 Failed:
@@ -396,7 +396,6 @@ Public Sub LoadAll()
     ReleaseDbLock
     ClearChange
     Application.CalculateFull
-    RefreshNameList
     RefreshNext
     BackupNow
     RefreshCalendarNotes
@@ -406,7 +405,9 @@ Failed:
     ReleaseDbLock
     loaded = False
     W(1).Range("B3").Value2 = "ERROR"
+    On Error Resume Next
     RefreshUI
+    On Error GoTo 0
     MsgBox "CSV load failed: " & why, vbCritical
 End Sub
 Public Sub ReloadAll()
@@ -514,6 +515,7 @@ Public Sub RegisterVisit()
     GuardWrite: CheckSaved
     Application.CalculateFull
     GuardSelection
+    If W(8).Range("V10").Value2 <> 1 Then Exit Sub
     Dim result As String, r As Long, n As Long, why As String, changeId As Long, oldRow As Long, hit As Variant
     result = W(1).Range("B11").Value2
     If result <> "可能" And result <> "可能（看取り）" Then Err.Raise 5, , "Not available: " & result
@@ -630,7 +632,6 @@ Public Sub ShowAllCalendar()
         W(8).Range("B4:F4,B9:F9,B16:F18,B20:F21").ClearContents
         ClearNext
         Application.CalculateFull
-        RefreshNameList
         RefreshUI
     End If
     autoBusy = False
@@ -825,21 +826,26 @@ Private Sub SetNext(ByVal message As String)
     Application.Calculate
 End Sub
 
-Private Sub RefreshNameList()
-    Dim n As Long
-    Application.Calculate
-    If W(8).Range("B4").Value2 = "" Then
-        n = Application.Count(W(2).Range("A8:A507"))
-    Else
-        n = Val(W(1).Range("D4").Value2)
-    End If
-    If n < 1 Then n = 1
-    On Error Resume Next
-    With W(8).Range("B4").Validation
-        .Modify Type:=xlValidateList, Formula1:="=$M$17:$M$" & (16 + n)
-        .ShowError = False
-    End With
-    On Error GoTo 0
+Private Sub RefreshPicker(ByVal field As String, ByVal candidates As String, ByVal strict As Boolean)
+    ' Match/INDEX outputs are packed at the top, followed by formulas returning "".
+    Dim source As Range, values As Variant, n As Long
+    Set source = W(8).Range(candidates)
+    values = source.Value2
+    For n = UBound(values, 1) To 1 Step -1
+        If IsError(values(n, 1)) Then Err.Raise 5, , field & " の候補を計算できません。"
+        If Len(CStr(values(n, 1))) > 0 Then Exit For
+    Next
+    If n = 0 Then n = 1
+    InstallReceptionList field, source.Resize(n, 1), strict
+End Sub
+
+Private Sub RefreshPickers()
+    RefreshPicker "B4", "M17:M516", False
+    RefreshPicker BookingCell, "N40:N239", True
+    RefreshPicker VisitDateCell, "Q40:Q129", False
+    RefreshPicker SlotCell, "W40:W239", True
+    RefreshPicker StartCell, "R40:R239", False
+    RefreshPicker EndCell, "S40:S239", False
 End Sub
 
 Private Sub ClearDraft()
@@ -853,7 +859,7 @@ Private Sub ResetNameInput()
     W(8).Range("B15:F15").ClearContents
     W(1).Range("O4").Value2 = W(8).Range("B4").Value2
     ClearNext
-    RefreshNameList
+    Application.Calculate
     If W(1).Range("L6").Value2 = "" Or W(1).Range("L7").Value2 <> "" Then
         If W(8).Range("V8").Value2 = 1 Then W(8).Range(VisitDateCell).Value2 = W(1).Range("O40").Value2
         RefreshUI
@@ -894,9 +900,12 @@ End Sub
 ' All business decisions and visibility flags are spreadsheet formulas.
 Private Sub RefreshUI()
     On Error GoTo Failed
-    Dim sh As Worksheet
+    Dim sh As Worksheet, reason As String, phase As String
     Set sh = W(8)
+    phase = "再計算"
     Application.Calculate
+    sh.Unprotect
+    phase = "表示行"
     If sh.Range("V6").Value2 = 1 Then
         If Val(W(1).Range("B7").Value2) + Val(W(1).Range("F7").Value2) = 1 And sh.Range("B9").Value2 = "" Then sh.Range("B9").Value2 = sh.Range("N40").Value2
     End If
@@ -904,10 +913,10 @@ Private Sub RefreshUI()
     Dim editing As Boolean
     editing = Val(sh.Range(ChangeIdCell).Value2) > 0
     sh.Rows("8:11").Hidden = (sh.Range("V6").Value2 <> 1)
-    sh.Rows("10").Hidden = Not editing
+    sh.Rows(10).Hidden = Not editing
     If editing Then
-        sh.Rows("9").Hidden = True
-        sh.Rows("11").Hidden = True
+        sh.Rows(9).Hidden = True
+        sh.Rows(11).Hidden = True
     End If
     sh.Rows("12:12").Hidden = (sh.Range("V5").Value2 <> 1)
     sh.Rows("13:15").Hidden = (sh.Range("V7").Value2 <> 1)
@@ -918,20 +927,12 @@ Private Sub RefreshUI()
     Dim ready As Boolean
     ready = sh.Range("V10").Value2 = 1
     sh.Rows("23:23").Hidden = Not (editing Or ready)
-    PositionButton "ShowCalendar", "E6:F6", sh.Range("V5").Value2 = 1
-    PositionButton "CancelVisit", "D11:F11", sh.Range("V6").Value2 = 1 And Not editing
-    PositionButton "StartChange", IIf(editing, "D23:F23", "B11:C11"), editing Or (sh.Range("V6").Value2 = 1 And Val(W(1).Range("B7").Value2) > 0)
-    sh.Buttons("StartChange").Caption = IIf(editing, "変更をやめる", "予約を変更")
-    PositionButton "RegisterVisit", IIf(editing, "B23:C23", "B23:F23"), editing Or ready
-    With sh.Buttons("RegisterVisit")
-        .Enabled = ready
-        .Font.Color = IIf(ready, RGB(0, 0, 0), RGB(145, 145, 145))
-    End With
+    phase = "氏名候補ボタン"
     Dim countNames As Long, idx As Long, actions As Variant, areas As Variant
     If sh.Range("V5").Value2 <> 1 And sh.Range("B4").Value2 <> "" Then countNames = Val(W(1).Range("D4").Value2)
     If countNames < 2 Then countNames = 0
-    sh.Rows("24").Hidden = (countNames = 0)
-    sh.Rows("25").Hidden = (countNames < 3)
+    sh.Rows(24).Hidden = (countNames = 0)
+    sh.Rows(25).Hidden = (countNames < 3)
     sh.Rows("27:228").Hidden = (sh.Range("V11").Value2 <> 1)
     actions = Array("ChooseFirst", "ChooseSecond", "ChooseThird", "ChooseFourth")
     areas = Array("A24:C24", "D24:F24", "A25:C25", "D25:F25")
@@ -939,10 +940,24 @@ Private Sub RefreshUI()
         PositionButton CStr(actions(idx)), CStr(areas(idx)), idx < countNames
         If idx < countNames Then sh.Buttons(actions(idx)).Caption = CStr(sh.Cells(17 + idx, 13).Value2)
     Next
+    phase = "入力候補"
+    If loaded Then RefreshPickers
+    phase = "予約ボタン"
+    PositionButton "ShowCalendar", "E6:F6", sh.Range("V5").Value2 = 1
+    PositionButton "CancelVisit", "D11:F11", sh.Range("V6").Value2 = 1 And Not editing
+    PositionButton "StartChange", IIf(editing, "D23:F23", "B11:C11"), editing Or (sh.Range("V6").Value2 = 1 And Val(W(1).Range("B7").Value2) > 0)
+    sh.Buttons("StartChange").Caption = IIf(editing, "変更をやめる", "予約を変更")
+    PositionButton "RegisterVisit", IIf(editing, "B23:C23", "B23:F23"), editing Or ready
+    With sh.Buttons("RegisterVisit")
+        .Font.Color = IIf(ready, RGB(0, 0, 0), RGB(145, 145, 145))
+    End With
     sh.Range("V12").Value2 = sh.Range("B15").Value2
+    sh.Protect UserInterfaceOnly:=True
     Exit Sub
 Failed:
-    Debug.Print "UI refresh: " & Err.Description
+    reason = Err.Description
+    sh.Protect UserInterfaceOnly:=True
+    Err.Raise 5, , "受付の更新に失敗しました（" & phase & "）" & vbCrLf & reason
 End Sub
 
 Private Sub PositionButton(ByVal name As String, ByVal addr As String, ByVal shown As Boolean)
@@ -950,6 +965,7 @@ Private Sub PositionButton(ByVal name As String, ByVal addr As String, ByVal sho
     Set btn = W(8).Shapes(name)
     Set rng = W(8).Range(addr)
     If name = "RegisterVisit" Then W(8).Buttons(name).Caption = IIf(Val(W(8).Range(ChangeIdCell).Value2) > 0, "変更を確定", "予約を確定")
+    btn.Placement = xlFreeFloating
     btn.Visible = IIf(shown, msoTrue, msoFalse)
     If shown Then
         btn.Left = rng.Left + 1: btn.Top = rng.Top + 1
@@ -959,7 +975,7 @@ End Sub
 
 Public Sub HomeChanged()
     If autoBusy Or Not loaded Then Exit Sub
-    On Error GoTo Finally
+    On Error GoTo Failed
     autoBusy = True
     If W(8).Range("B4").Value2 <> W(1).Range("O4").Value2 Then
         ResetNameInput
@@ -975,13 +991,17 @@ Public Sub HomeChanged()
         End If
         RefreshUI
     End If
-Finally:
     autoBusy = False
+    Exit Sub
+Failed:
+    autoBusy = False
+    MsgBox Err.Description, vbExclamation
 End Sub
 
 Private Sub RefreshNext()
-    Dim wasBusy As Boolean
+    Dim wasBusy As Boolean, reason As String
     wasBusy = autoBusy
+    On Error GoTo Failed
     autoBusy = True
     ClearNext
     Application.Calculate
@@ -997,6 +1017,11 @@ Private Sub RefreshNext()
     End If
     RefreshUI
     autoBusy = wasBusy
+    Exit Sub
+Failed:
+    reason = Err.Description
+    autoBusy = wasBusy
+    Err.Raise 5, , reason
 End Sub
 
 Private Function EnforceMinimumDate(ByVal showError As Boolean) As Boolean
