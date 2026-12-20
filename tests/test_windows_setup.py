@@ -1,0 +1,78 @@
+"""Exercise the installer on a disposable copy, substituting only COM calls."""
+import shutil
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+from zipfile import ZipFile
+
+ROOT = Path(__file__).resolve().parents[1]
+PS = shutil.which('pwsh') or shutil.which('powershell')
+
+
+@unittest.skipUnless(PS, 'PowerShell is required')
+class SetupTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.dest = self.root / '面会 管理 & test'
+        self.dest.mkdir()
+        self.db = self.dest / 'db'
+        self.book = self.dest / '面会管理.xlsm'
+        for name in ('sample_data', 'schema'):
+            shutil.copytree(ROOT / name, self.root / name)
+        shutil.copy(ROOT / 'VERSION', self.root)
+        src = self.root / 'src'
+        src.mkdir()
+        self.script = src / 'install-windows.ps1'
+        self.source = (ROOT / 'src' / self.script.name).read_text(encoding='utf-8-sig')
+        self.builder = src / 'build-windows.ps1'
+        self.builder.write_text('# COM build stub')
+        with ZipFile(self.root / self.book.name, 'w') as z:
+            for part in ('xl/workbook.xml', 'xl/vbaProject.bin'):
+                z.writestr(part, 'test')
+
+    def install(self, answer, success=True):
+        lines = self.source.splitlines()
+        prompt, = [i for i,line in enumerate(lines) if 'WScript.Shell' in line]
+        lines[prompt] = f'    $choice = {answer}'
+        self.script.write_text('\n'.join(lines), encoding='utf-8-sig')
+        result = subprocess.run([PS, '-NoProfile', '-File', str(self.script), '-Destination', str(self.dest)],
+                                capture_output=True, timeout=30)
+        self.assertEqual(result.returncode == 0, success, result.stderr)
+
+    def files(self):
+        return {p.name: p.read_bytes() for p in self.db.glob('*.csv')}
+
+    def test_sample_and_upgrade(self):
+        self.install(6)
+        self.assertEqual(self.files(), {p.name:p.read_bytes() for p in (ROOT/'sample_data').glob('*.csv')})
+        self.book.write_bytes(b'previous')
+        with (self.db / 'resident_master.csv').open('ab') as f:
+            f.write(b'local data')
+        saved = self.files()
+        self.install(2)
+        self.assertEqual(self.files(), saved)
+        backup, = self.dest.glob('*_*.xlsm')
+        self.assertEqual(backup.read_bytes(), b'previous')
+
+    def test_empty_and_failed_upgrade(self):
+        self.install(7)
+        self.assertTrue((self.dest / 'sample_data' / 'resident_master.csv').exists())
+        for name in ('resident_master.csv','visit_reservations.csv'):
+            self.assertEqual(len(self.files()[name].splitlines()), 1)
+        self.assertNotIn(b'2026-12-25', self.files()['visit_schedule.csv'])
+        self.install(2)
+        self.book.write_bytes(b'old')
+        self.builder.write_text("throw 'failed'")
+        self.install(2, False)
+        self.assertEqual(self.book.read_bytes(), b'old')
+
+    def test_cancel_and_incomplete_database(self):
+        self.install(2, False)
+        self.assertFalse(self.db.exists())
+        self.db.mkdir()
+        self.install(6, False)
+        self.assertFalse(self.book.exists())
+        self.assertFalse(self.files())

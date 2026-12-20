@@ -10,8 +10,8 @@ try {
     $excel.Visible = $false; $excel.DisplayAlerts = $false; $excel.AutomationSecurity = 3
     $excel.ScreenUpdating = $false; $excel.EnableEvents = $false
     $book = $excel.Workbooks.Open($template)
-    $project = $book.VBProject
-    if ($null -eq $project) { throw "Cannot access VBA project. In Excel Trust Center, enable Trust access to the VBA project object model for this build, then close Excel and retry." }
+    try { $project = $book.VBProject } catch { $project = $null }
+    if ($null -eq $project) { throw "ExcelでVBAの作成が許可されていません。管理者に「VBA プロジェクト オブジェクト モデルへのアクセスを信頼する」の設定を依頼し、作成後は元に戻してください。" }
     $module = $project.VBComponents.Add(1)
     $module.Name = 'Database'
     $module.CodeModule.AddFromString([IO.File]::ReadAllText((Join-Path $PSScriptRoot 'vba\Database.bas'), [Text.Encoding]::UTF8))
