@@ -6,6 +6,9 @@ $book = '面会管理.xlsm'
 $target = Join-Path $Destination $book
 $db = Join-Path $Destination 'db'
 $sample = Join-Path $root 'sample_data'
+if (Test-Path -LiteralPath (Join-Path $Destination '利用状況.txt')) {
+    throw '使用中です。利用状況.txt を確認し、終了後に更新してください。'
+}
 $update = [IO.File]::Exists($target)
 $initialize = -not (Test-Path -LiteralPath $db)
 if ($update) {
@@ -49,6 +52,17 @@ $stage = Join-Path $Destination ('.visit-' + [guid]::NewGuid())
 try {
     $next = Join-Path $stage $book
     [IO.File]::Copy($built,$next)
+    [void][IO.Directory]::CreateDirectory((Join-Path $Destination 'src'))
+    foreach ($file in 'src/launch-windows.ps1','面会管理を起動.cmd') {
+        $copy = Join-Path $stage ([IO.Path]::GetFileName($file))
+        $installed = Join-Path $Destination $file
+        [IO.File]::Copy((Join-Path $root $file),$copy)
+        if ([IO.File]::Exists($installed)) {
+            [IO.File]::Replace($copy,$installed,(Join-Path $stage ([IO.Path]::GetRandomFileName())))
+        } else {
+            [IO.File]::Move($copy,$installed)
+        }
+    }
     if ($initialize) {
         $fresh = Join-Path $stage 'db'
         [void][IO.Directory]::CreateDirectory($fresh)

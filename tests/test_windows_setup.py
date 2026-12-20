@@ -25,6 +25,8 @@ class SetupTests(unittest.TestCase):
         shutil.copy(ROOT / 'VERSION', self.root)
         src = self.root / 'src'
         src.mkdir()
+        shutil.copy(ROOT / '面会管理を起動.cmd', self.root)
+        shutil.copy(ROOT / 'src/launch-windows.ps1', src)
         self.script = src / 'install-windows.ps1'
         self.source = (ROOT / 'src' / self.script.name).read_text(encoding='utf-8-sig')
         self.builder = src / 'build-windows.ps1'
@@ -48,6 +50,8 @@ class SetupTests(unittest.TestCase):
     def test_sample_and_upgrade(self):
         self.install(6)
         self.assertEqual(self.files(), {p.name:p.read_bytes() for p in (ROOT/'sample_data').glob('*.csv')})
+        for file in ('面会管理を起動.cmd', 'src/launch-windows.ps1'):
+            self.assertEqual((self.dest/file).read_bytes(), (ROOT/file).read_bytes())
         self.book.write_bytes(b'previous')
         with (self.db / 'resident_master.csv').open('ab') as f:
             f.write(b'local data')
