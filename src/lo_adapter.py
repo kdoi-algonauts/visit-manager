@@ -493,6 +493,19 @@ def name_choices():
     return {key:cell(7,f"M{17+i}").String for i,key in enumerate(QUICK_CHOICES)
             if i<cell(0,"D4").Value}
 
+def place_reception_button(shape, rng, shown=True):
+    # UNO dimensions are hundredths of a millimetre. Leave ~2 pt on each edge.
+    pos, size = rng.Position, rng.Size
+    if shown:
+        pos.X += 70
+        pos.Y += 70
+        size.Width = max(1, size.Width - 140)
+        size.Height = max(1, size.Height - 140)
+    else:
+        size.Width = size.Height = 1
+    shape.Size = size
+    shape.Position = pos
+
 def refresh_ui():
     calc()
     s=sheet(7)
@@ -544,10 +557,7 @@ def refresh_ui():
             if props.hasPropertyByName("Visible"):shape.setPropertyValue("Visible",shown)
             model_props=model.getPropertySetInfo()
             if model_props.hasPropertyByName("EnableVisible"):model.setPropertyValue("EnableVisible",shown)
-            shape.Position=rng.Position
-            size=rng.Size
-            if not shown:size.Width=1;size.Height=1
-            shape.Size=size
+            place_reception_button(shape, rng, shown)
         except Exception as exc:print("Button layout warning:",model.Name,exc)
     snapshot=cell(7,"V12");date_value=input_cell("B10").Value
     if snapshot.Value!=date_value:snapshot.Value=date_value
@@ -689,7 +699,7 @@ def load_core():
 def open_app(*args):
     guide()
     load_core()
-    render_today()
+    guide()
 
 @action
 def load_all(*args):
@@ -951,7 +961,12 @@ def search_next(apply):
             for a,v in zip(("B10","SLOT"),original):input_cell(a).Formula=v
             calc()
 
-def guide(*args): doc().CurrentController.setActiveSheet(sheet(7))
+def guide(*args):
+    controller = doc().CurrentController
+    controller.setActiveSheet(sheet(7))
+    controller.select(cell(7,"B4"))
+    controller.setFirstVisibleRow(0)
+    controller.setFirstVisibleColumn(0)
 
 @action
 def calendar_all(*args):

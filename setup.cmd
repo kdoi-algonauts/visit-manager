@@ -13,7 +13,7 @@ echo GitHub から最新版を取得しています...
  " & (Join-Path $tmp 'visit-manager-main/src/install-windows.ps1') -Destination $env:VISIT_DEST" ^
  "} catch { Write-Host $_.Exception.Message -ForegroundColor Red; exit 1 } finally { Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue }"
 if errorlevel 1 goto failed
-echo 完了しました。「面会管理を起動.cmd」をダブルクリックしてください。
+echo 完了しました。「start.cmd」をダブルクリックしてください。
 pause
 exit /b 0
 :failed
