@@ -1,4 +1,4 @@
-# 面会管理 v0.25.0 — 開発プレビュー
+# 面会管理 v0.25.1 — 開発プレビュー
 
 ## v0.25.0 予約ID（非互換変更）
 
@@ -96,7 +96,7 @@
 - マクロの役割は入出力、DB編集・保存、予約の登録・変更・キャンセル、来訪実績の記録・訂正、画面遷移に限定。
 
 ## 現時点の成果物・制限
-- dist/面会管理_template.xlsx：架空データによる閲覧・判定デモ。マクロは未埋込、入力に応じて判定するがCSVへの書き戻し不可。デモの参照行数は入居者100行、予約85行、その他DBは30行。
+- dist/面会管理_template.xlsx：架空データによる閲覧・判定デモ。マクロは未埋込、入力に応じて判定するがCSVへの書き戻し不可。デモの参照行数は入居者200行、予約85行、その他DBは30行。
 - src/build-windows.ps1：Windows Excel用XLSM生成ソース。開発PCにExcelが必要。Excelの「VBAプロジェクト オブジェクトモデルへのアクセスを信頼する」をビルド時にのみ有効化する。日本語Windowsでの検証を推奨。
 - src/build_libreoffice.py：Calc用ODS生成ソース。開発PCのLibreOfficeとUNO Pythonが必要（例：Debian/Ubuntuのpython3-uno）。Calc実行にはLibreOfficeのPythonスクリプトプロバイダーが必要。環境により追加のLibreOfficeコンポーネントが必要。
 - 実行環境のマクロセキュリティを尊重し、正規の信頼済みフォルダー／署名管理等で扱う。
@@ -104,7 +104,7 @@
 
 ## DB
 UTF-8 BOM CSV。db/は運用データ、sample_data/は開発テスト用。
-- resident_master.csv: id, name, name_katakana（全角カタカナ、空欄可）, name_romaji（空欄可、検索用ローマ字）, affiliation, status。statusは alive / end_of_life / hospitalized / discharged / deceased。idは不変、同姓同名はIDで区別。
+- resident_master.csv: id, name, name_katakana（全角カタカナ、空欄可）, name_romaji（空欄可、検索用ローマ字）, affiliation, status。statusは alive / end_of_life / hospitalized / discharged / deceased。idは不変、同姓同名はIDで区別。デモでは「北村」の5人（北村正一3人）を使って、所属が異なる場合と氏名・所属・状態が全て一致する場合を確認できます。
 - visit_schedule.csv: id,date,day_of_week,start_time,end_time,affiliation,rule_type,capacity,description。日付と曜日は排他、どちらも空欄なら毎日。open=営業時間、slot=基本予約枠、closed=除外。open/closedの所属はALL可、slotは所属ごと。枠ごとの開始・終了により15/30/60分等を設定。定員はslotのみ、予約組数。
 - visit_policy.csv: key,value,description。min_gap_days=3、gap_mode=clear_days、max_future_bookings=1、booking_horizon_days=90、booking_end_dateは空欄。日数と固定最終日を併用すると早い方が予約期限です。clear_daysは丸3日空ける（15日実施なら19日以降）、date_differenceは日付差3日（18日以降）。
 - visit_reservations.csv: 予約ID、入居者ID、氏名（予約時の参考情報）、面会日、開始・終了、予約時所属、続柄、人数、status（booked/completed/cancelled/no_show）、changed_from_id、confirmed_at。取消も履歴に残す。

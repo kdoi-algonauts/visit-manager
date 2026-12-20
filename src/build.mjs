@@ -14,20 +14,21 @@ const dark='#254A59', amber='#FFF4D8', light='#E7EFF2';
 const col=(i)=>String.fromCharCode(65+i);
 const cell=(s,a,v)=>s.getRange(a).values=[[v]];
 const allFormulas={};
-const demoPeople=100;
+let demoPeople=0;
 let demoVisits=0;
 const demoFormulas=new Map();
 const f=(s,a,v)=>{
   (allFormulas[s.name]??={})[a]=v;
-  // The standalone dummy template contains 100 residents and 30 rows of the other DBs.
+  // The standalone dummy template uses the actual sample counts and 30 schedule rows.
   if(s===guide && /^[M-W]\d+$/.test(a)){
     const max=a[0]==='M'?16+demoPeople:['P','V'].includes(a[0])?39+demoPeople:69;
     if(Number(a.slice(1))>max)return;
   }
   if(s!==ui || !/^(?:[A-F]|[P-R])(\d+)$/.test(a) || Number(a.slice(1))<=59){
-    const demo=v.replace(/('入居者管理'!\$[A-Z]+\$8:\$[A-Z]+)\$507/g,(_,prefix)=>prefix+'$'+(7+demoPeople))
-                .replace(/('予約管理'!\$[A-Z]+\$8:\$[A-Z]+)\$3007/g,(_,prefix)=>prefix+'$'+(7+demoVisits))
-                .replace(/\$507|\$207/g,()=>'$37').replace(/\$3007/g,()=>s===visits?'$'+(7+demoVisits):'$37');
+    // Single pass: a 200-person demo ends at row 207, which must not
+    // be mistaken for the schedule limit and shortened by a later replace.
+    const demo=v.replace(/('入居者管理'!\$[A-Z]+\$8:\$[A-Z]+)\$507|('予約管理'!\$[A-Z]+\$8:\$[A-Z]+)\$3007|\$507|\$207|\$3007/g,
+      (match,personRange,visitRange)=>personRange?personRange+'$'+(7+demoPeople):visitRange?visitRange+'$'+(7+demoVisits):match==='$3007'&&s===visits?'$'+(7+demoVisits):'$37');
     if(!demoFormulas.has(s))demoFormulas.set(s,new Map());
     demoFormulas.get(s).set(a,demo);
   }
@@ -55,6 +56,7 @@ function db(s,title,widths,headers,rows,last,editable){
 }
 console.log('start data');
 const pp=(await read('resident_master')).map(r=>[+r[0],r[1],r[2]||null,r[3]||null,r[4],jp[r[5]]]);
+demoPeople=pp.length;
 const ss=(await read('visit_schedule')).map(r=>[+r[0],serial(r[1]),r[2]||null,time(r[3]),time(r[4]),r[5],r[6],r[7]?+r[7]:null,r[8]||null]);
 const pol=(await read('visit_policy')).map(r=>[r[0],r[1]===''?null:r[0]==='booking_end_date'?serial(r[1]):isNaN(Number(r[1]))?r[1]:+r[1],r[2]]);
 const demoPolicy=Object.fromEntries(pol.map(([k,v])=>[k,v]));
@@ -66,7 +68,7 @@ db(people,'入居者管理',[12,25,30,30,18,20,12],['ID','氏名','氏名カタ�
 db(schedule,'日時管理',[10,16,14,14,14,18,15,12,34,13,13],['ID','日付','曜日','開始','終了','所属','ルール','定員','説明'],ss,limits.schedule,true);
 db(policy,'制約設定',[28,48,55,15],['設定キー','設定値','説明'],pol,limits.policy,true);
 db(visits,'予約管理（閲覧）',[23,12,25,16,12,12,20,20,12,18,23,25],['予約ID','入居者ID','氏名（予約時）','面会日','開始','終了','予約時所属','続柄','人数','状態','変更元ID','実績確認日時'],vv,limits.visits,false);
-cell(people,'A5','カタカナは全角で入力（例：ヤマダ タロウ）。読みが未確認の場合は空欄。');people.getRange('B8:F107').format.fill=amber;cell(schedule,'A5','open=営業時間 / slot=予約枠 / closed=除外。日付・曜日とも空欄なら毎日。');
+cell(people,'A5','カタカナは全角で入力（例：ヤマダ タロウ）。読みが未確認の場合は空欄。');people.getRange('B8:F'+(7+demoPeople)).format.fill=amber;cell(schedule,'A5','open=営業時間 / slot=予約枠 / closed=除外。日付・曜日とも空欄なら毎日。');
 cell(policy,'A5','上限は日数・最終日の早い方。空欄は制約なし、日数0は本日のみ。');
 for(let i=0;i<pol.length;i++)if(pol[i][0]==='booking_end_date')policy.getRange('B'+(8+i)).setNumberFormat('yyyy-mm-dd');
 cell(visits,'A5','予約の登録・変更・キャンセルは「受付」、来訪実績の記録は「本日の予定」で行います。');
@@ -463,6 +465,25 @@ console.log((await w.inspect({kind:'table',range:'氏名検索!A40:F46',include:
 console.log("error scan",(await w.inspect({kind:"match",searchTerm:"#REF!|#DIV/0!|#VALUE!|#NAME\\?|#N/A|#NUM!|#NULL!",options:{useRegex:true,maxResults:10}})).ndjson);
 for(const [s,r,n] of [[guide,'A1:F23','guide'],[ui,'A1:K22','main'],[cal,'A1:G30','calendar'],[month,'A1:H13','month-list'],[ui,'A38:K47','slots'],[people,'A1:F15','resident'],[schedule,'A1:I17','schedule'],[policy,'A1:D12','policy'],[visits,'A1:J15','reservations']]){
  const image=await w.render({sheetName:s.name,range:r,scale:1,format:'png'});await fs.writeFile(path.join(root,'dist/v020-'+n+'.png'),new Uint8Array(await image.arrayBuffer()));
+}
+if(process.env.VISIT_TEST_RESIDENTS==='1'){
+  const check=(label,actual,expected)=>{if(actual!==expected)throw Error(label+": "+actual+" != "+expected);};
+  const checkSearch=(query,count,id)=>{
+    cell(guide,'B4',query);w.recalculate();
+    check(query+" count",ui.getRange('D4').values[0][0],count);
+    check(query+" id",ui.getRange('L6').values[0][0],id);
+  };
+  checkSearch("北村",5,"");
+  checkSearch("kitamura shoichi",3,"");
+  const choices=guide.getRange('M17:M19').values.map(r=>r[0]);
+  check("separate candidate labels",new Set(choices).size,3);
+  for(let i=0;i<choices.length;i++){
+    cell(guide,'B4',choices[i]);w.recalculate();
+    check("selected duplicate "+i,ui.getRange('L6').values[0][0],101+i);
+  }
+  checkSearch("菊地 "+pp.at(-1)[3].split(" ")[1],1,200);
+  cell(guide,'B4','山田');w.recalculate();
+  console.log("200 residents, five matches, three homonyms and last row verified");
 }
 if(process.env.VISIT_TEST_SAMPLE==='1'){
 cell(guide,'B4','佐藤');w.recalculate();console.log("single-name",ui.getRange('L6').values,ui.getRange('D6').values);

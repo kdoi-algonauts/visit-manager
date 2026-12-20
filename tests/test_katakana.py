@@ -15,19 +15,19 @@ class KatakanaTests(unittest.TestCase):
         with patch.object(adapter,"db_path",return_value=ROOT/"sample_data/resident_master.csv"):
             people = adapter.read_rows(0)
         self.assertEqual(adapter.HEADERS[0],("id","name","name_katakana","name_romaji","affiliation","status"))
-        self.assertEqual(len(people),100)
+        self.assertEqual(len(people),200)
         self.assertEqual(people[1][2:],("ヤマダ ハナコ","yamada hanako","ユニット","看取り"))
         self.assertEqual(adapter.validate(0,people)[1][-1],"end_of_life")
         for r in people:
             self.assertRegex(r[2],r"^[ァ-ヿー]+ [ァ-ヿー]+$")
         self.assertEqual(people[0][2],"ヤマダ タロウ")
-        self.assertEqual(people[-1][2],"タムラ サナエ")
+        self.assertEqual(people[99][2],"タムラ サナエ")
         self.assertEqual(adapter.validate(0,people)[0][2],"ヤマダ タロウ")
 
     def test_search_formula_in_release(self):
         with zipfile.ZipFile(ROOT/"dist/面会管理_template.xlsx") as book:
             sheet=ET.fromstring(book.read("xl/worksheets/sheet3.xml"))
-        for row in (8,107):
+        for row in (8,107,207):
             formula=sheet.find(f'.//{{*}}c[@r="G{row}"]/{{*}}f').text
             for col in "BCD":
                 self.assertIn(col+str(row),formula)

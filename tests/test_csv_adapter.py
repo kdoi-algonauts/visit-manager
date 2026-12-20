@@ -22,17 +22,17 @@ class DBTests(unittest.TestCase):
             self.assertEqual(rows,[tuple(a.decode(i,j,v) for j,v in enumerate(r)) for r in serialized])
     def test_sample_residents_for_search(self):
         rows=self.data[0]
-        self.assertEqual(len(rows),100)
-        self.assertEqual([r[0] for r in rows],list(range(1,101)))
-        self.assertEqual(len({r[1] for r in rows}),100)
-        for needle,expected in (("山田",2),("山田太郎",1),("佐藤",1),("鈴木",1)):
+        self.assertEqual(len(rows),200)
+        self.assertEqual([r[0] for r in rows],list(range(1,201)))
+        self.assertEqual(len({r[1] for r in rows}),198)
+        for needle,expected in (("山田",2),("山田太郎",1),("佐藤",1),("鈴木",1),("北村",5),("北村正一",3),("松井",5)):
             self.assertEqual(sum(needle in r[1] for r in rows),expected)
     def test_roman_search_fixture(self):
         rows=self.data[0]
         self.assertTrue(all(r[3] for r in rows))
         for query,ids in (
             ("yamada",[1,2]),("yama taro",[1]),("taro yama",[1]),
-            ("山田　太郎",[1]),("山田 HANAKO",[2]),("tamura sanae",[100]),
+            ("山田　太郎",[1]),("山田 HANAKO",[2]),("tamura sanae",[100]),("kitamura",[101,102,103,104,105]),("kitamura shoichi",[101,102,103]),("菊地 masaru",[200]),
             ("*",[]),("not found",[])
         ):
             hits=[r[0] for r in rows if all(word.lower() in (r[1]+" "+r[3]).lower() for word in query.split())]
