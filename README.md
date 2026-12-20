@@ -69,6 +69,9 @@
 |---|---|---|
 | `relationship_options` | 配偶者&#124;子&#124;孫&#124;兄弟姉妹&#124;親族&#124;友人&#124;その他 | 半角の縦線で区切り、表示順に指定 |
 | `max_visitors` | 3 | 看取りを含む1組あたりの人数上限 |
+| `end_of_life_ignore_capacity` | false | 看取り時の定員免除（true / false） |
+| `max_choice_buttons` | 8 | 続柄・人数のボタン数上限（1～12） |
+| `max_time_slot_buttons` | 24 | 時間枠のボタン数上限（1～24） |
 | `affiliations` | 従来&#124;ユニット | 所属の候補。入居者管理・日時管理の選択肢と検証に使う（任意。ない場合は従来・ユニット） |
 | `affiliation_codes` | 従来:M&#124;ユニット:U | 予約IDの末尾に使う一意の英大文字1字。既定値は左記。 |
 
@@ -86,7 +89,11 @@
 - 希望日の時間枠一覧は受付の27行目からです。残り組数があっても受付制約により予約できない場合があるため、判定列を確認してください。
 - 月間カレンダーは未を優先し、済を日別件数にまとめます。済の詳細は全件一覧に残ります。Excelでは予約セルを選ぶと5行目にも続柄・人数が表示されます。
 - 月間カレンダーの「今月」は当月1日から末日、「今日に戻る」は今日から1か月間を表示します。
-- 受付組数は従来どおり `visit_schedule.csv` の各 `slot` の `capacity` で管理します。サンプルは全枠1組です。
+- 希望日の受付状況と時間枠ボタンを統合（1行3枠、時刻の下にユニット・従来の残り組数）。括弧内は両所属で共有する残枠で、合算しない。例：`(1)` / `(1)` は共通の残り1組、`1+(1)` は専用相当1組と共通1組。— は同じ時間枠の受付対象外。選択した所属が予約可能な枠のみボタンで選べる。
+- 定員は `visit_schedule.csv` の各 `slot` の所属別組数と、`ALL,capacity` の全所属共通上限で管理します。共通上限は特定日 > 曜日 > 毎日の優先順位。同一優先順位で重複する共通上限は設定エラー。共通上限を設定しない時間は所属別定員のみ適用。
+- 予約変更時の元予約を除き、予約済み・実施済み（看取りも含む）の実際の同時組数を分単位で判定。取消・来訪なしは数えない。開始は含み、終了は含まない。
+- 続柄・人数もボタンで選択。設定上限を超える候補は従来のプルダウンを使う。希望時間枠の候補数が上限を超えても全枠の受付状況は表示する。
+- 本日の予定はボタンからでもシートタブから直接開いても同じ内容に更新。
 - `schema/workflow.json` は状態コード・表示名、主要な受付セル、各DBの行数上限（`limits`）の共通定義です。変更したら `python3 src/schema_sync.py` を実行し、画面数式と入力制約も確認してください。行数上限はVBAとCalcアダプターに反映され、`src/build.mjs` と `src/formulas.json` の範囲が一致しない場合は `--check` が失敗します。`src/build-windows.ps1` と `src/build_libreoffice.py` の範囲は手で合わせてください。
 
 ## 基本方針
@@ -105,14 +112,14 @@
 ## DB
 UTF-8 BOM CSV。db/は運用データ、sample_data/は開発テスト用。
 - resident_master.csv: id, name, name_katakana（全角カタカナ、空欄可）, name_romaji（空欄可、検索用ローマ字）, affiliation, status, room（空欄可・居室名または番号の文字列）。statusは alive / end_of_life / hospitalized / discharged / deceased。idは不変、同姓同名はIDで区別。デモでは「北村」の5人（北村正一3人、うち2人の居室は花・海）、「松井」の所属だけ異なる同姓同名2人を確認できます。roomは候補と選択結果に空欄でない場合だけ表示し、同じ表示が重複するときはIDで区別します。
-- visit_schedule.csv: id,date,day_of_week,start_time,end_time,affiliation,rule_type,capacity,description。日付と曜日は排他、どちらも空欄なら毎日。open=営業時間、slot=基本予約枠、closed=除外。open/closedの所属はALL可、slotは所属ごと。枠ごとの開始・終了により15/30/60分等を設定。定員はslotのみ、予約組数。
+- visit_schedule.csv: id,date,day_of_week,start_time,end_time,affiliation,rule_type,capacity,description。日付と曜日は排他、どちらも空欄なら毎日。open=営業時間、slot=基本予約枠、closed=除外。open/closedの所属はALL可、slotは所属ごと。枠ごとの開始・終了により15/30/60分等を設定。定員はslot（所属別）またはcapacity（ALL共通）のみに記載、予約組数。
 - visit_policy.csv: key,value,description。min_gap_days=3、gap_mode=clear_days、max_future_bookings=1、booking_horizon_days=90、booking_end_dateは空欄。日数と固定最終日を併用すると早い方が予約期限です。clear_daysは丸3日空ける（15日実施なら19日以降）、date_differenceは日付差3日（18日以降）。
 - visit_reservations.csv: 予約ID、入居者ID、氏名（予約時の参考情報）、面会日、開始・終了、予約時所属、続柄、人数、status（booked/completed/cancelled/no_show）、changed_from_id、confirmed_at。取消も履歴に残す。
 - 所属は制約設定の `affiliations`（半角 | 区切り、`ALL` は使用不可）で設定する。キーがない場合は「従来」「ユニット」。予約CSVの予約時所属は履歴として保持し、所属名を変えた後も読み込める。
 
 ## 判定
 1. 対象者を氏名部分一致で検索、候補から氏名行選択。入院・退所・死亡は不可。
-2. 看取りは予約可能期間内で有効な日時を指定し、通常の間隔・定員制限を免除します。
+2. 看取りは予約可能期間内で有効な日時を指定し、通常の間隔・回数・受付時間枠の制限を免除します。定員は `end_of_life_ignore_capacity` で制御（既定false）。枠外では、その時刻に適用される共通定員・所属別定員のみを適用。
 3. 通常：基本枠に厳密一致・営業時間内・除外なし・本日以降の予約数が上限未満・最終実施後の間隔を満たす・枠が満員でない。
 4. 予約済と実施済を枠の占有とする（重複時間帯）。取消、来訪なしは除外。面会間隔は実施済みの日を使用。期限が過ぎた未確定予約は本日の予定に表示し、実績または来訪なしへ更新する。
 5. 前日以前の未確定予約がある入居者は、「本日の予定」で済または来訪なしを記録するまで新規予約・予約変更ができない（看取りは除く）。未確定のままだと面会間隔と未来予約数の判定から漏れるため。

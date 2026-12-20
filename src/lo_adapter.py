@@ -31,7 +31,7 @@ VISIT = {'booked': '予約済み', 'completed': '実施済み', 'cancelled': '�
 RECEPTION = {'VisitDateCell': 'B15', 'SlotCell': 'B16', 'StartCell': 'B17', 'EndCell': 'B18', 'RelationCell': 'B20', 'VisitorsCell': 'B21', 'BookingCell': 'B9', 'ChangeIdCell': 'X4'}
 EPOCH = date(1899,12,30)
 AFF = ("従来","ユニット")  # default when visit_policy.csv has no affiliations key
-OPTIONAL_POLICY_KEYS = ("affiliations","affiliation_codes")
+OPTIONAL_POLICY_KEYS = ("affiliations","affiliation_codes","end_of_life_ignore_capacity","max_choice_buttons","max_time_slot_buttons")
 REQUIRED_POLICY_COUNT = 7
 
 def doc():
@@ -209,8 +209,8 @@ def validate(i,rows,resident_ids=None,affiliations=AFF):
             if a[1] and a[2]: raise ValueError("日付・曜日は排他")
             if a[2] not in ("","MON","TUE","WED","THU","FRI","SAT","SUN"): raise ValueError("曜日不正")
             if not a[3] or not a[4] or a[3]>=a[4]: raise ValueError("時間帯不正")
-            if a[5] not in ("ALL",*affiliations) or a[6] not in ("open","slot","closed"): raise ValueError("所属・ルール不正")
-            if (a[6]=="slot" and (a[5]=="ALL" or not a[7])) or (a[6]!="slot" and a[7]): raise ValueError("定員設定不正")
+            if a[5] not in ("ALL",*affiliations) or a[6] not in ("open","slot","closed","capacity"): raise ValueError("所属・ルール不正")
+            if (a[6]=="slot" and (a[5]=="ALL" or not a[7])) or (a[6]=="capacity" and (a[5]!="ALL" or not a[7])) or (a[6] not in ("slot","capacity") and a[7]): raise ValueError("定員設定不正")
         elif i==2:
             if a[0]=="min_gap_days":
                 if not a[1].isdigit(): raise ValueError("面会間隔不正")
@@ -219,6 +219,10 @@ def validate(i,rows,resident_ids=None,affiliations=AFF):
             elif a[0]=="max_visitors": visitor_limit(a[1])
             elif a[0]=="affiliations": affiliation_options(a[1])
             elif a[0]=="affiliation_codes": affiliation_codes(a[1])
+            elif a[0]=="end_of_life_ignore_capacity":
+                if a[1] not in ("true","false"):raise ValueError("定員免除は true / false")
+            elif a[0] in ("max_choice_buttons","max_time_slot_buttons"):
+                if not 1<=positive(a[1])<=(12 if a[0]=="max_choice_buttons" else 24):raise ValueError("ボタン数上限")
             elif a[0]=="gap_mode":
                 if a[1] not in ("clear_days","date_difference"): raise ValueError("間隔モード不正")
             elif a[0]=="booking_horizon_days":
@@ -235,6 +239,12 @@ def validate(i,rows,resident_ids=None,affiliations=AFF):
             if resident_ids is not None and a[1] not in resident_ids: raise ValueError("入居者ID不明")
         result.append(a)
     if i==2 and len(ids-set(OPTIONAL_POLICY_KEYS))!=REQUIRED_POLICY_COUNT: raise ValueError("visit_policy.csv の設定は7件必要です。sample_data の設定キーと照合してください。")
+    if i==1:
+        limits=[r for r in result if r[6]=="capacity"]
+        for idx,left in enumerate(limits):
+            for right in limits[idx+1:]:
+                if left[1:3]==right[1:3] and left[3]<right[4] and right[3]<left[4]:
+                    raise ValueError("共通定員の同一優先順位で時間帯が重複しています")
     if i==2: policy_affiliation_codes(rows)
     return result
 
@@ -531,6 +541,35 @@ UI_BUTTONS={"calendar_view":("V5","E6:F6"),"cancel_visit":("V6","D11:F11"),"star
 QUICK_CHOICES={"choose_first":"A24:C24","choose_second":"D24:F24",
                "choose_third":"A25:C25","choose_fourth":"D25:F25"}
 
+CHOICE_LAYOUT={"slot":(29,24,"W","SLOT"),"relation":(99,12,"T","H10"),"visitors":(105,12,"U","J10")}
+
+def choice_address(kind,index):
+    first=CHOICE_LAYOUT[kind][0]
+    row=first+index//3
+    col=index%3*2
+    return f"{chr(65+col)}{row}:{chr(66+col)}{row}"
+
+def choice_config():
+    policy={k:v for k,v,*_ in raw_rows(2)}
+    slots=[r[0] for r in cell(7,"W40:W239").getDataArray() if r[0]]
+    relations,visitors=visitor_policy(raw_rows(2))
+    return {"slot":(len(slots),int(policy.get("max_time_slot_buttons",24))),
+            "relation":(len(relations),int(policy.get("max_choice_buttons",8))),
+            "visitors":(visitors,int(policy.get("max_choice_buttons",8)))}
+
+def update_choice_rows(s,flags,config):
+    rows=s.Rows
+    for kind,(first,physical,_,_) in CHOICE_LAYOUT.items():
+        count,limit=config[kind]
+        active=flags["V11"] if kind=="slot" else flags["V9"] and count<=limit
+        height=67 if kind=="slot" else 4
+        for i in range(height):
+            line=rows.getByIndex(first+i-1)
+            shown=active and i*3<count
+            if line.IsVisible!=shown:line.IsVisible=shown
+        if kind!="slot":rows.getByIndex(first-2).IsVisible=bool(active)
+    for r in (96,97,103):rows.getByIndex(r-1).IsVisible=False
+
 def name_choices():
     if not input_cell("B4").String or cell(0,"L6").Value or cell(0,"D4").Value<2:
         return {}
@@ -563,6 +602,13 @@ def refresh_ui():
         if line.IsVisible!=shown:line.IsVisible=shown
     slots=s.getCellRangeByName("A27:F228").Rows
     if slots.IsVisible!=flags["V11"]:slots.IsVisible=flags["V11"]
+    config=None
+    if cell(0,"B3").String=="READY":
+        config=choice_config()
+        update_choice_rows(s,flags,config)
+        s.Rows.getByIndex(108).IsVisible=flags["V9"]
+        s.Rows.getByIndex(109).IsVisible=flags["V10"] or changing
+        s.getCellRangeByName("A111:F228").Rows.IsVisible=False
     for flag,first,last in UI_GROUPS:
         for row in range(first-1,last):
             obj=s.Rows.getByIndex(row)
@@ -570,6 +616,7 @@ def refresh_ui():
             if row in (8,10):visible=visible and not changing
             if row==9:visible=changing
             if row==22:visible=visible or changing
+            if row==22 and config is not None:visible=False
             if obj.IsVisible!=visible:obj.IsVisible=visible
     # Calc form controls may not automatically follow hidden rows. Position
     # visible controls using their current cell bounds; collapse and disable
@@ -583,16 +630,24 @@ def refresh_ui():
             addr=QUICK_CHOICES[model.Name]
             model.Label=candidates.get(model.Name,"")
             shown=bool(model.Label)
+        elif model.Name.startswith("choice_"):
+            _,kind,i=model.Name.split("_")
+            index=int(i);addr=choice_address(kind,index)
+            count,limit=config[kind] if config else (0,0)
+            shown=(flags["V11"] if kind=="slot" else flags["V9"]) and index<count<=limit
+            if kind=="slot":shown=shown and cell(0,f"E{40+index}").String=="可能"
+            model.Label=cell(7,addr.split(":")[0]).String if shown else ""
         elif model.Name in UI_BUTTONS:
             flag,addr=UI_BUTTONS[model.Name];shown=flags[flag]
         else:continue
         if model.Name=="register_visit":
             model.Label="変更を確定" if changing else "予約を確定"
-            if changing:addr="B23:C23";shown=True
+            addr="B110:F110"
+            if changing:addr="B110:C110";shown=True
         if model.Name=="cancel_visit":shown=shown and not changing
         if model.Name=="start_change":
             model.Label="変更をやめる" if changing else "予約を変更"
-            if changing:addr="D23:F23";shown=True
+            if changing:addr="D110:F110";shown=True
             else:shown=shown and cell(0,"B7").Value>0
         rng=s.getCellRangeByName(addr)
         model.Enabled=shown and (model.Name!="register_visit" or flags["V10"])
@@ -656,6 +711,7 @@ def offer_reload_after_conflict(exc):
 def configure_visitor_lists(rows):
     options, limit = visitor_policy(rows)
     for key, column, choices in (("H10","T",options), ("J10","U",range(1,limit+1))):
+        cell(7, f"{column}40:{column}{max(239,39+len(choices))}").clearContents(23)
         end = 39 + len(choices)
         cell(7, f"{column}40:{column}{end}").setDataArray(tuple((v,) for v in choices))
         target = input_cell(key)
@@ -1173,10 +1229,16 @@ def render_today():
     summary, pending = daily_summary(data,current)
     s.getCellRangeByName("A4").String=summary
     s.getCellRangeByName("A6").String=pending
-    doc().CurrentController.setActiveSheet(s)
+    if doc().CurrentController.ActiveSheet.Name!=s.Name:
+        doc().CurrentController.setActiveSheet(s)
 
 @action
 def today_view(*args):render_today()
+
+def today_focus(*args):
+    if not _busy and cell(0,"B3").String=="READY":
+        today_view()
+
 
 def direct_status(target, row=None):
     guard();ensure_saved()
@@ -1200,6 +1262,26 @@ def today_pending(*args):direct_status("予約済み")
 
 @action
 def today_no_show(*args):direct_status("来訪なし")
+
+@action
+def choose_reception(*args):
+    guard()
+    if not args:return
+    model=getattr(args[0],"Source",None)
+    model=getattr(model,"Model",model)
+    name=getattr(model,"Name","")
+    if not name.startswith("choice_"):return
+    _,kind,i=name.split("_");i=int(i)
+    first,physical,column,key=CHOICE_LAYOUT[kind]
+    count,limit=choice_config()[kind]
+    if not 0<=i<count<=limit:return
+    calc()
+    if kind=="slot":
+        if cell(7,"V11").Value!=1 or cell(0,f"E{40+i}").String!="可能":return
+    elif cell(7,"V9").Value!=1:return
+    chosen=cell(7,f"{column}{40+i}")
+    if kind=="visitors":input_cell(key).Value=chosen.Value
+    else:input_cell(key).String=chosen.String
 
 @action
 def today_double_click(*args):
@@ -1272,4 +1354,4 @@ def start_change(*args):
 @action
 def manual_backup(*args):backup_now()
 
-g_exportedScripts=(choose_first,choose_second,choose_third,choose_fourth,refresh_calendar_notes,manual_backup,start_change,today_view,today_completed,today_pending,today_no_show,today_double_click,close_app,open_app,guide,calendar_all,home_changed,calendar_previous,calendar_next,calendar_month,calendar_today,calendar_changed,load_all,save_current,add_current,register_visit,cancel_visit,home,people,schedule,policy,reservations,calendar_view,month_view)
+g_exportedScripts=(today_focus,choose_reception,choose_first,choose_second,choose_third,choose_fourth,refresh_calendar_notes,manual_backup,start_change,today_view,today_completed,today_pending,today_no_show,today_double_click,close_app,open_app,guide,calendar_all,home_changed,calendar_previous,calendar_next,calendar_month,calendar_today,calendar_changed,load_all,save_current,add_current,register_visit,cancel_visit,home,people,schedule,policy,reservations,calendar_view,month_view)

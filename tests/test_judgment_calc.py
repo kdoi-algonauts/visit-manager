@@ -26,13 +26,14 @@ def day(n): return (TODAY + timedelta(days=n)).isoformat()
 
 RESIDENTS = [
     ("1", "通常太郎", "ツウジョウ タロウ", "tsujo taro", "従来", "alive"),
-    ("2", "看取花子", "ミトリ ハナコ", "mitori hanako", "従来", "end_of_life"),
+    ("2", "看取花子", "ミトリ ハナコ", "mitori hanako", "ユニット", "end_of_life"),
     ("3", "入院次郎", "ニュウイン ジロウ", "nyuin jiro", "従来", "hospitalized"),
     ("4", "間隔三郎", "カンカク サブロウ", "kankaku saburo", "従来", "alive"),
     ("5", "未確四郎", "ミカク シロウ", "mikaku shiro", "従来", "alive"),
     ("6", "予約五郎", "ヨヤク ゴロウ", "yoyaku goro", "従来", "alive"),
     ("7", "満枠六郎", "マンワク ロクロウ", "manwaku rokuro", "従来", "alive"),
     ("8", "埋枠七郎", "ウメワク シチロウ", "umewaku shichiro", "従来", "alive"),
+    ("9", "ユニット花子", "ユニット ハナコ", "unit hanako", "ユニット", "alive"),
 ]
 RESIDENTS = [(*r,"") for r in RESIDENTS]
 SCHEDULE = [
@@ -157,8 +158,9 @@ class JudgmentTests(unittest.TestCase):
             self.decide("1", 3)
             check_controls()
             self.assertFalse(sheet.Rows.getByIndex(23).IsVisible)
-            self.assertEqual(self.cell(7, "A29").String, "10:30～11:00")
-            self.assertEqual(self.cell(7, "A30").String, "11:00～11:30")
+            self.assertIn("10:30～11:00", self.cell(7, "A29").String)
+            self.assertIn("従来:1", self.cell(7, "A29").String)
+            self.assertIn("11:00～11:30", self.cell(7, "C29").String)
 
     def test_available(self):
         self.assertEqual(self.decide("1", 3), "可能")
@@ -192,6 +194,31 @@ class JudgmentTests(unittest.TestCase):
     def test_full_slot(self):
         self.assertEqual(self.decide("7", 10), "満枠")
         self.assertEqual(self.decide("7", 10, "11:00～11:30"), "可能")
+
+    def test_shared_capacity_and_end_of_life_flag(self):
+        # Existing booked 10:30 visit on +10 belongs to 従来. A global limit
+        # of one must block a unit even if its own slot still has room.
+        s=self.doc.Sheets.getByName("日時管理")
+        p=self.doc.Sheets.getByName("制約設定")
+        try:
+            s.getCellRangeByName("A11:I12").setDataArray((
+                (4,"","",10.5/24,11/24,"ユニット","slot",2,""),
+                (5,"","",9/24,17/24,"ALL","capacity",1,""),
+            ))
+            self.assertEqual(self.decide("9",10),"満枠")
+            self.choose("2")
+            self.cell(7,"B15").Value=self.a.date_serial(TODAY+timedelta(days=10))
+            self.cell(7,"B17").Value=10.5/24
+            self.cell(7,"B18").Value=11/24
+            self.doc.calculateAll()
+            self.assertEqual(self.cell(0,"B11").String,"満枠")
+            p.getCellRangeByName("A15:C15").setDataArray((("end_of_life_ignore_capacity","true",""),))
+            self.doc.calculateAll()
+            self.assertEqual(self.cell(0,"B11").String,"可能（看取り）")
+        finally:
+            s.getCellRangeByName("A11:I12").clearContents(23)
+            p.getCellRangeByName("A15:C15").clearContents(23)
+            self.doc.calculateAll()
 
 
 if __name__ == "__main__":
