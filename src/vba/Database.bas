@@ -279,7 +279,7 @@ Private Sub ValidateRow(ByVal n As Long, ByVal a As Variant)
                     parsedDate = Decode(5, 4, a(2))
                 End If
             Case "end_of_life_ignore_capacity"
-                If a(2) <> "true" And a(2) <> "false" Then Err.Raise 5, , "定員免除は true / false"
+                If a(2) <> "true" And a(2) <> "false" Then Err.Raise 5, , "visit_policy.csv の end_of_life_ignore_capacity は true または false を指定してください。"
             Case "max_choice_buttons"
                 If PositiveInt(a(2)) > 12 Then Err.Raise 5, , "選択ボタン数は1～12"
             Case "max_time_slot_buttons"
@@ -314,6 +314,13 @@ Private Function Canonical(ByVal n As Long) As String
                 If W(n).Cells(r + 7, c).HasFormula Then Err.Raise 5, , "DBの入力欄に数式は使えません。"
                 If n = 4 And c = 2 And x(r, 1) = "booking_end_date" Then
                     a(c) = Encode(5, 4, x(r, c))
+                ElseIf n = 4 And c = 2 And x(r, 1) = "end_of_life_ignore_capacity" Then
+                    ' Excel can return Boolean even when the CSV supplied lowercase text.
+                    If VarType(x(r, c)) = vbBoolean Then
+                        a(c) = IIf(x(r, c), "true", "false")
+                    Else
+                        a(c) = LCase$(SafeString(x(r, c)))
+                    End If
                 Else
                     a(c) = Encode(n, c, x(r, c))
                 End If
@@ -462,6 +469,8 @@ Private Sub ConfigureVisitorLists()
     On Error GoTo Failed
     W(8).Unprotect
     W(8).Range("T40:U32806").ClearContents
+    W(8).Range(RelationCell).MergeArea.NumberFormat = "@"
+    W(8).Range("T40").Resize(UBound(choices) + 1, 1).NumberFormat = "@"
     For i = 0 To UBound(choices)
         W(8).Cells(40 + i, 20).Value2 = choices(i)
     Next
@@ -480,6 +489,14 @@ Failed:
     Err.Raise 5, , reason
 End Sub
 
+Private Function PolicyFormat(ByVal key As String) As String
+    Select Case key
+        Case "booking_end_date": PolicyFormat = "yyyy-mm-dd"
+        Case "end_of_life_ignore_capacity", "gap_mode", "relationship_options", "affiliations", "affiliation_codes": PolicyFormat = "@"
+        Case Else: PolicyFormat = "General"
+    End Select
+End Function
+
 Private Sub ConfigurePolicyLists()
     On Error GoTo Finish
     Dim r As Long, key As String, reference As String
@@ -492,7 +509,7 @@ Private Sub ConfigurePolicyLists()
             Case "gap_mode": reference = "=$F$8:$F$9"
             Case "max_future_bookings": reference = "=$G$8:$G$17"
         End Select
-        W(4).Cells(r, 2).NumberFormat = IIf(key = "booking_end_date", "yyyy-mm-dd", "General")
+        W(4).Cells(r, 2).NumberFormat = PolicyFormat(key)
         With W(4).Cells(r, 2).Validation
             .Delete
             If reference <> "" Then
@@ -515,9 +532,14 @@ Private Sub ReadDb(ByVal n As Long)
         f = ParseLine(CStr(lines(i)), NCols(n))
         r = r + 1
         If r > UBound(x, 1) Then Err.Raise 5, , "行数の上限を超えています。"
+        If n = 4 Then W(n).Cells(r + 7, 2).NumberFormat = PolicyFormat(CStr(f(1)))
         For c = 1 To NCols(n)
             If n = 4 And c = 2 And f(1) = "booking_end_date" Then
                 x(r, c) = Decode(5, 4, f(c))
+            ElseIf n = 4 And c = 2 And f(1) = "end_of_life_ignore_capacity" Then
+                x(r, c) = LCase$(SafeString(f(c)))
+            ElseIf n = 4 And c = 2 And PolicyFormat(CStr(f(1))) = "@" Then
+                x(r, c) = SafeString(f(c))
             Else
                 x(r, c) = Decode(n, c, f(c))
             End If

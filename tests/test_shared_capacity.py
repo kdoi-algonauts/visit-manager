@@ -28,6 +28,9 @@ class SharedCapacityTests(unittest.TestCase):
         with (ROOT/"sample_data/visit_policy.csv").open(encoding="utf-8-sig") as f:
             rows=[tuple(a.decode(2,j,v) for j,v in enumerate(r)) for r in list(csv.reader(f))[1:]]
         self.assertEqual(len(a.validate(2,rows)),12)
+        for flag in ("TRUE","False","false","True"):
+            changed=[(r[0],flag,r[2]) if r[0]=="end_of_life_ignore_capacity" else r for r in rows]
+            self.assertEqual(dict((r[0],r[1]) for r in a.validate(2,changed))["end_of_life_ignore_capacity"],flag.lower())
         for key,bad in (("max_choice_buttons",13),("max_time_slot_buttons",25),("end_of_life_ignore_capacity","yes")):
             changed=[(r[0],bad,r[2]) if r[0]==key else r for r in rows]
             with self.assertRaises(ValueError):a.validate(2,changed)
