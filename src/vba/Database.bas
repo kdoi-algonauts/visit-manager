@@ -1415,6 +1415,9 @@ Private Sub RefreshUI()
     PositionButton "StartChange", IIf(editing, "E110:F110", "B11:C11"), editing Or (sh.Range("V6").Value2 = 1 And Val(W(1).Range("B7").Value2) > 0)
     sh.Buttons("StartChange").Caption = IIf(editing, "変更をやめる", "予約を変更")
     sh.Shapes("StartChange").AlternativeText = sh.Buttons("StartChange").Caption
+    ' The action label changes only when entering or leaving edit mode.
+    sh.Buttons("RegisterVisit").Caption = IIf(editing, "変更を確定", "予約を確定")
+    sh.Shapes("RegisterVisit").AlternativeText = sh.Buttons("RegisterVisit").Caption
     PositionButton "RegisterVisit", "A110:D110", ready
     With sh.Buttons("RegisterVisit")
         .Font.Bold = True
@@ -1521,14 +1524,15 @@ Private Sub PaintChoice(ByVal sh As Worksheet, ByVal key As String, ByVal addr A
         selected = (mark = 1)
         If selected Then label = ChrW(&H2713) & " " & label
     End If
-    If selected Then marked(PickGroup(Split(key, "_")(1))) = key
+    ' Use the shape text rather than assigning Caption on a pressed Forms button.
+    sh.Shapes(key).TextFrame.Characters.Text = label
     With sh.Buttons(key)
-        .Caption = label
         .Font.Size = 10
         .Font.Bold = selected
         .Font.Color = IIf(selected, RGB(21, 87, 160), RGB(34, 34, 34))
     End With
     sh.Shapes(key).AlternativeText = "選択 " & label
+    If selected Then marked(PickGroup(Split(key, "_")(1))) = key
 End Sub
 
 Private Sub ShowDraft(ByVal sh As Worksheet)
@@ -1561,12 +1565,17 @@ Private Sub ShowDraft(ByVal sh As Worksheet)
 End Sub
 
 Public Sub ChooseReception()
+    On Error GoTo Failed
     ApplyChoice CStr(Application.Caller)
+    Exit Sub
+Failed:
+    MsgBox Err.Description, vbExclamation
 End Sub
 
 Private Sub ApplyChoice(ByVal key As String)
     Dim parts As Variant, group As Long, i As Long, firstRow As Long, sourceCol As Long
     Dim sh As Worksheet, prior As String, v As Variant, reason As String
+    Dim previousValue As Variant, editingButtons As Boolean, restoreProtection As Boolean
     If Not loaded Or autoBusy Then Exit Sub
     On Error GoTo Failed
     parts = Split(key, "_")
@@ -1592,19 +1601,40 @@ Private Sub ApplyChoice(ByVal key As String)
     v = sh.Cells(40 + i, sourceCol).Value2
     If Len(CStr(v)) = 0 Then GoTo Done
     prior = marked(group)
-    If prior <> key Then
-        If Len(prior) > 0 Then PaintChoice sh, prior, ChoiceAddress(firstRow, CLng(Split(prior, "_")(2))), 0
-        pending(group) = v
-        PaintChoice sh, key, ChoiceAddress(firstRow, i), 1
-    End If
+    If prior = key Then GoTo Done
+    previousValue = pending(group)
+    ' UserInterfaceOnly still prevents editing Forms controls in some Excel versions.
+    restoreProtection = sh.ProtectContents Or sh.ProtectDrawingObjects
+    If restoreProtection Then sh.Unprotect
+    editingButtons = True
+    If Len(prior) > 0 Then PaintChoice sh, prior, ChoiceAddress(firstRow, CLng(Split(prior, "_")(2))), 0
+    PaintChoice sh, key, ChoiceAddress(firstRow, i), 1
+    pending(group) = v
     ShowDraft sh
 Done:
+    On Error Resume Next
+    If restoreProtection Then
+        Err.Clear
+        sh.Protect UserInterfaceOnly:=True
+        If Err.Number <> 0 Then reason = reason & " 受付シートを再保護できませんでした。" & Err.Description
+    End If
     autoBusy = False
+    On Error GoTo 0
+    If Len(reason) > 0 Then Err.Raise 5, , "選択ボタン " & key & "：" & reason
     Exit Sub
 Failed:
     reason = Err.Description
-    autoBusy = False
-    MsgBox reason, vbExclamation
+    Resume Rollback
+Rollback:
+    On Error Resume Next
+    If editingButtons Then
+        pending(group) = previousValue
+        marked(group) = prior
+        PaintChoice sh, key, ChoiceAddress(firstRow, i), 0
+        If Len(prior) > 0 Then PaintChoice sh, prior, ChoiceAddress(firstRow, CLng(Split(prior, "_")(2))), 1
+        ShowDraft sh
+    End If
+    GoTo Done
 End Sub
 
 Private Sub PositionButton(ByVal name As String, ByVal addr As String, ByVal shown As Boolean)
@@ -1612,8 +1642,6 @@ Private Sub PositionButton(ByVal name As String, ByVal addr As String, ByVal sho
     Set btn = W(8).Shapes(name)
     If Not shown And btn.Visible = msoFalse Then Exit Sub
     Set rng = W(8).Range(addr)
-    If name = "RegisterVisit" Then W(8).Buttons(name).Caption = IIf(Len(CStr(W(8).Range(ChangeIdCell).Value2)) > 0, "変更を確定", "予約を確定")
-    If name = "RegisterVisit" Then btn.AlternativeText = W(8).Buttons(name).Caption
     If btn.Placement <> xlFreeFloating Then btn.Placement = xlFreeFloating
     If CBool(btn.Visible) <> shown Then btn.Visible = IIf(shown, msoTrue, msoFalse)
     If shown Then

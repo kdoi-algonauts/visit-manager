@@ -38,12 +38,17 @@ function Assert-Layout {
         }
     }
 }
+function Assert-ReceptionProtected {
+    if (!$guide.ProtectContents -or !$guide.ProtectDrawingObjects) { throw 'Reception protection missing' }
+}
 function Invoke-Choice($key) {
+    Assert-ReceptionProtected
     $shape = $guide.Shapes.Item($key)
     if (!$shape.Visible -or $shape.OnAction -notlike '*ChooseReception') { throw "Choice unavailable: $key" }
     $watch = [Diagnostics.Stopwatch]::StartNew()
     $renders = $excel.Run("'$($book.Name)'!TestChoice",$key)
     Write-Host "$key $($watch.ElapsedMilliseconds) ms"
+    Assert-ReceptionProtected
     if (!$excel.EnableEvents -or !$excel.ScreenUpdating -or $excel.Calculation -ne $mode) { throw "Excel state changed after $key" }
     if ($renders -ne 0) { throw "$key rebuilt the reception sheet" }
     if (!$guide.Shapes.Item($key).TextFrame.Characters().Text.StartsWith('✓ ')) { throw "Missing selection mark: $key" }
@@ -96,7 +101,21 @@ try {
     $source = $source.Replace('        diskSnapshots(n) = ReadText(DbPath(n))', '        diskSnapshots(n) = ReadText(DbPath(n)): testRead = testRead + ElapsedMs(testStart)')
     $source = $source.Replace('    phase = "表示行"', '    testPaint = Timer: phase = "表示行"')
     $source = $source.Replace('    If sh.Range("V12").Value2 <>', '    testDraw = testDraw + ElapsedMs(testPaint): If sh.Range("V12").Value2 <>')
+    # Inject one failure after painting, in the disposable workbook only.
+    $source = $source.Replace('Private testRenders As Long', "Private testRenders As Long`r`nPrivate testFailPaint As Boolean")
+    $source = $source.Replace('    pending(group) = v', "    pending(group) = v`r`n    If testFailPaint Then Err.Raise 5, , `"paint-test`"")
     $source += @'
+
+Public Function TestFailedChoice(ByVal key As String) As Boolean
+    On Error GoTo Failed
+    testFailPaint = True
+    ApplyChoice key
+    testFailPaint = False
+    Exit Function
+Failed:
+    testFailPaint = False
+    TestFailedChoice = InStr(Err.Description, "paint-test") > 0 And Not autoBusy And pending(PickRelation) = "配偶者"
+End Function
 
 Private Function ElapsedMs(ByVal started As Double) As Double
     Dim elapsed As Double
@@ -278,6 +297,9 @@ End Function
     Assert-Picker B20 7
     Assert-Picker B21 3
     Invoke-Choice 'choice_relation_0'
+    if (!$excel.Run("'$($book.Name)'!TestFailedChoice",'choice_relation_1')) { throw 'Choice rollback failed' }
+    Assert-ReceptionProtected
+    if (!$guide.Shapes.Item('choice_relation_0').TextFrame.Characters().Text.StartsWith('✓ ')) { throw 'Old relation not restored' }
     Invoke-Choice 'choice_relation_1'
     if ($guide.Shapes.Item('choice_relation_0').TextFrame.Characters().Text.StartsWith('✓ ')) { throw 'Stale relation selection' }
     if (!$hint.Visible -or $hint.AlternativeText -ne '人数を選択してください' -or $guide.Shapes.Item('RegisterVisit').Visible) { throw 'Visitors guidance missing' }
