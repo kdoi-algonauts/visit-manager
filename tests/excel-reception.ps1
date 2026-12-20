@@ -187,7 +187,9 @@ End Function
     $excel.Visible = $true
     $excel.AutomationSecurity = 2 # Follow the user's Excel macro policy.
     $timer = [Diagnostics.Stopwatch]::StartNew()
-    $book = $excel.Workbooks.Open((Join-Path $temp '面会管理.xlsm'))
+    $appPath = Join-Path $temp '面会管理.xlsm'
+    $appHash = (Get-FileHash $appPath).Hash
+    $book = $excel.Workbooks.Open($appPath)
     Write-Host "Workbook open: $($timer.ElapsedMilliseconds) ms"
     Write-Host ($excel.Run("'$($book.Name)'!TestMetrics"))
     $guide = $book.Worksheets.Item('受付')
@@ -387,6 +389,17 @@ End Function
     if ($guide.Shapes.Item('BackupNow').TextFrame.Characters().Text -notlike 'バックアップ（最終 *）') { throw 'Backup timestamp missing' }
     Assert-ReceptionProtected
     if (!(Test-Path -LiteralPath (Join-Path $temp 'backup/面会予定_最新.xlsx'))) { throw 'Backup workbook missing' }
+    # Use the disposable app only. Excel may raise a COM error when VBA cancels SaveAs.
+    $copyPath = Join-Path $temp 'blocked.xlsm'
+    $book.Saved = $false
+    try { $book.Save() } catch { Write-Host $_.Exception.Message }
+    if ($book.Saved) { throw 'Save was accepted' }
+    try { $book.SaveAs($copyPath,52) } catch { Write-Host $_.Exception.Message }
+    if (Test-Path -LiteralPath $copyPath) { throw 'Save As was accepted' }
+    $book.Saved = $false
+    $book.Close()
+    $book = $null
+    if ((Get-FileHash $appPath).Hash -ne $appHash) { throw 'Application file changed' }
     Write-Host 'Excel reception tests passed.'
 } finally {
     if ($null -ne $excel) { $excel.EnableEvents = $false }

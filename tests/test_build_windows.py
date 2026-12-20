@@ -127,6 +127,18 @@ class ReceptionExcelTests(unittest.TestCase):
         self.assertNotIn("ShowToday", startup)
         self.assertLess(ps.index("A2,A12,A26,A28"), ps.index("function Add-Button"))
 
+    def test_only_runtime_workbook_blocks_saves(self):
+        ps = (ROOT/'src/build-windows.ps1').read_text(encoding='utf-8-sig')
+        before_save = ps.split('Private Sub Workbook_BeforeSave(',1)[1].split('End Sub',1)[0]
+        self.assertIn('Cancel = True',before_save)
+        closing = ps.split('Private Sub Workbook_BeforeClose(',1)[1].split('End Sub',1)[0]
+        self.assertLess(closing.index('BackupNow'),closing.index('Me.Saved = True'))
+        self.assertLess(closing.index('CancelScheduledBackup'),closing.index('Me.Saved = True'))
+        self.assertNotIn('DisplayAlerts',closing)
+        build = ps.split('$excel.EnableEvents = $false',1)[1].split('$book.Close($false)',1)[0]
+        self.assertIn('$book.SaveAs($output,52)',build)
+        self.assertNotIn('$excel.EnableEvents = $true',build)
+
     def test_picker_sources_match_template(self):
         vb = (ROOT/'src/vba/Database.bas').read_text()
         constants = dict(re.findall(r'Private Const (\w+) As String = "(B\d+)"', vb))

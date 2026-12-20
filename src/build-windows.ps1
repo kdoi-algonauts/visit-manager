@@ -35,7 +35,48 @@ try {
     $module = $project.VBComponents.Add(1)
     $module.Name = 'Database'
     $module.CodeModule.AddFromString([IO.File]::ReadAllText((Join-Path $PSScriptRoot 'vba\Database.bas'), [Text.Encoding]::UTF8))
-    $project.VBComponents.Item($book.CodeName).CodeModule.AddFromString("Private Sub Workbook_Open()`r`n    ShowGuide`r`n    LoadAll`r`n    ShowGuide`r`nEnd Sub`r`nPrivate Sub Workbook_BeforeClose(Cancel As Boolean)`r`n    BackupNow`r`n    CancelScheduledBackup`r`nEnd Sub`r`nPrivate Sub Workbook_SheetSelectionChange(ByVal Sh As Object, ByVal Target As Range)`r`n    If Sh.Name = `"月間カレンダー`" Then CalendarSelection Target`r`nEnd Sub`r`nPrivate Sub Workbook_SheetActivate(ByVal Sh As Object)`r`n    SyncVisitClock`r`n    If Sh.Name = `"月間カレンダー`" Then RefreshCalendarNotes`r`n    If Sh.Name = `"本日の予定`" Then TodayActivated`r`nEnd Sub`r`nPrivate Sub Workbook_SheetBeforeDoubleClick(ByVal Sh As Object, ByVal Target As Range, Cancel As Boolean)`r`n    If Sh.Name = `"本日の予定`" And Target.CountLarge = 1 And Target.Row >= 8 And (Target.Column = 10 Or Target.Column = 11) Then`r`n        Cancel = True`r`n        TodayChoose Target.Row, Target.Column`r`n    End If`r`nEnd Sub`r`nPrivate Sub Workbook_SheetChange(ByVal Sh As Object, ByVal Target As Range)`r`n    If Sh.Name = `"受付`" Then`r`n        If Not Intersect(Target, Sh.Range(`"B4:F23`")) Is Nothing Then HomeChanged Target`r`n    ElseIf Sh.Name = `"月間カレンダー`" Then`r`n        If Not Intersect(Target, Sh.Range(`"B3`")) Is Nothing Then CalendarChanged`r`n    End If`r`nEnd Sub")
+    $events = @'
+Private Sub Workbook_Open()
+    ShowGuide
+    LoadAll
+    ShowGuide
+End Sub
+
+Private Sub Workbook_BeforeSave(ByVal SaveAsUI As Boolean, Cancel As Boolean)
+    ' The workbook is a disposable view. CSV commits and backup exports are separate.
+    Cancel = True
+End Sub
+
+Private Sub Workbook_BeforeClose(Cancel As Boolean)
+    BackupNow
+    CancelScheduledBackup
+    ' Suppress only this workbook's prompt, after the backup status has changed.
+    Me.Saved = True
+End Sub
+
+Private Sub Workbook_SheetSelectionChange(ByVal Sh As Object, ByVal Target As Range)
+    If Sh.Name = "月間カレンダー" Then CalendarSelection Target
+End Sub
+Private Sub Workbook_SheetActivate(ByVal Sh As Object)
+    SyncVisitClock
+    If Sh.Name = "月間カレンダー" Then RefreshCalendarNotes
+    If Sh.Name = "本日の予定" Then TodayActivated
+End Sub
+Private Sub Workbook_SheetBeforeDoubleClick(ByVal Sh As Object, ByVal Target As Range, Cancel As Boolean)
+    If Sh.Name = "本日の予定" And Target.CountLarge = 1 And Target.Row >= 8 And (Target.Column = 10 Or Target.Column = 11) Then
+        Cancel = True
+        TodayChoose Target.Row, Target.Column
+    End If
+End Sub
+Private Sub Workbook_SheetChange(ByVal Sh As Object, ByVal Target As Range)
+    If Sh.Name = "受付" Then
+        If Not Intersect(Target, Sh.Range("B4:F23")) Is Nothing Then HomeChanged Target
+    ElseIf Sh.Name = "月間カレンダー" Then
+        If Not Intersect(Target, Sh.Range("B3")) Is Nothing Then CalendarChanged
+    End If
+End Sub
+'@
+    $project.VBComponents.Item($book.CodeName).CodeModule.AddFromString($events)
     $stage = 'シート準備'
     $homeSheet = $book.Worksheets.Item('氏名検索')
     $people = $book.Worksheets.Item('入居者管理')
@@ -248,7 +289,8 @@ try {
     $homeSheet.Visible = 0
     $excel.ActiveWindow.Zoom = 100
     $stage = '再計算'
-    $excel.Calculation = -4105; $excel.CalculateFull(); $excel.EnableEvents = $true
+    # Keep events off in this dedicated build instance through SaveAs and Close.
+    $excel.Calculation = -4105; $excel.CalculateFull()
     $stage = 'Excelファイル保存'
     $book.SaveAs($output,52)
     $book.Close($false)
