@@ -27,8 +27,16 @@ class SetupCmdTests(unittest.TestCase):
         self.assertIn("'^v\\d+\\.\\d+\\.\\d+$'",self.ps)
         self.assertIn('"v$version" -ne $choice',self.ps)
         self.assertIn("refs/heads/main",self.ps)  # only after an explicit main choice and confirmation
-        self.assertLess(self.ps.index("Confirm-Step 'main を取得しますか？'"),self.ps.index("$ref = "))
+        self.assertLess(self.ps.index("Ask-YesNo 'main を使いますか？' $false"),self.ps.index("$ref = "))
         self.assertIn(".visit-manager-version",self.ps)
+
+    def test_questions_stay_few_and_safe(self):
+        # Latest by default; sample/empty has no default; a last confirmation before any change.
+        self.assertIn('Ask-YesNo ("最新版 {0} にします。よろしいですか？" -f $releases[0]) $true',self.ps)
+        self.assertIn("Ask-Choice 'はじめてのセットアップです。どちらで始めますか？'",self.ps)
+        self.assertLess(self.ps.index("Ask-YesNo '始めますか？' $true"),self.ps.index("Invoke-WebRequest"))
+        self.assertIn("-Start $start",self.ps)
+        self.assertIn("if errorlevel 2 goto cancelled",self.batch)
 
     def test_braces_balance(self):
         code=re.sub(r"'[^'\r\n]*'|\"[^\"\r\n]*\"","",self.ps)

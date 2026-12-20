@@ -37,12 +37,13 @@ class SetupTests(unittest.TestCase):
             for part in ('xl/workbook.xml', 'xl/vbaProject.bin'):
                 z.writestr(part, 'test')
 
-    def install(self, answer, success=True):
+    def install(self, answer, success=True, start=None):
         lines = self.source.splitlines()
         prompt, = [i for i,line in enumerate(lines) if 'WScript.Shell' in line]
         lines[prompt] = f'    $choice = {answer}'
         self.script.write_text('\n'.join(lines), encoding='utf-8-sig')
-        result = subprocess.run([PS, '-NoProfile', '-File', str(self.script), '-Destination', str(self.dest)],
+        extra = ['-Start', start] if start else []
+        result = subprocess.run([PS, '-NoProfile', '-File', str(self.script), '-Destination', str(self.dest)] + extra,
                                 capture_output=True, timeout=30)
         self.assertEqual(result.returncode == 0, success, result.stderr)
 
@@ -77,6 +78,12 @@ class SetupTests(unittest.TestCase):
         self.builder.write_text("throw 'failed'")
         self.install(2, False)
         self.assertEqual(self.book.read_bytes(), b'old')
+
+    def test_start_option_answers_first_run_without_dialog(self):
+        # The dialog line is replaced by an invalid answer: only -Start can make this succeed.
+        self.install(2, start='empty')
+        for name in ('resident_master.csv','visit_reservations.csv'):
+            self.assertEqual(len(self.files()[name].splitlines()), 1)
 
     def test_cancel_and_incomplete_database(self):
         self.install(2, False)

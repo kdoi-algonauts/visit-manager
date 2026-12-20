@@ -1,5 +1,10 @@
-﻿param([Parameter(Mandatory=$true)][string]$Destination)
+﻿param(
+    [Parameter(Mandatory=$true)][string]$Destination,
+    # setup.cmd asks this in the console; without it the first run shows a dialog.
+    [string]$Start=''
+)
 $ErrorActionPreference = 'Stop'
+if ('', 'sample', 'empty' -cnotcontains $Start) { throw "Start は sample か empty です: $Start" }
 $root = Split-Path -Parent $PSScriptRoot
 $version = (Get-Content -LiteralPath (Join-Path $root 'VERSION') -Raw).Trim()
 $book = '面会管理.xlsm'
@@ -16,7 +21,9 @@ if ($update) {
 }
 if ($initialize) {
     $message = "db フォルダーがありません。サンプルデータで試しますか？`r`n`r`nはい：架空の入居者・予約を含むサンプルを db にコピーします。`r`nいいえ：入居者・予約が空の db を作ります。sample_data を参考に入居者と設定を登録してください。`r`nキャンセル：セットアップを中止します。"
+    if ($Start -eq 'sample') { $choice = 6 } elseif ($Start -eq 'empty') { $choice = 7 } else {
     $choice = (New-Object -ComObject WScript.Shell).Popup($message,0,'面会管理の初回設定', 3 + 32 + 256)
+    }
     if ($choice -notin 6,7) { throw '初回設定を中止しました。' }
 } else {
     $schema = Get-Content -LiteralPath (Join-Path $root 'schema/schema.json') -Raw -Encoding UTF8 | ConvertFrom-Json
