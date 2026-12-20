@@ -1363,7 +1363,9 @@ Private Sub RefreshUI()
             CalculatePending
         End If
     End If
-    sh.Rows("6:7").Hidden = (sh.Range("V5").Value2 <> 1)
+    sh.Rows(6).Hidden = (sh.Range("V5").Value2 <> 1)
+    ' Keep a decision visible even when neither section has a heading.
+    sh.Rows(7).Hidden = (sh.Range("V5").Value2 <> 1 Or sh.Range("V6").Value2 = 1 Or sh.Range("V7").Value2 = 1)
     Dim editing As Boolean
     editing = Len(CStr(sh.Range(ChangeIdCell).Value2)) > 0
     sh.Rows("8:11").Hidden = (sh.Range("V6").Value2 <> 1)
@@ -1372,7 +1374,6 @@ Private Sub RefreshUI()
         sh.Rows(9).Hidden = True
         sh.Rows(11).Hidden = True
     End If
-    sh.Rows("12:12").Hidden = (sh.Range("V5").Value2 <> 1)
     sh.Rows("13:15").Hidden = (sh.Range("V7").Value2 <> 1)
     sh.Rows("16:16").Hidden = True
     sh.Rows("17:18").Hidden = (sh.Range("V8").Value2 <> 1)
@@ -1388,7 +1389,7 @@ Private Sub RefreshUI()
     sh.Rows(5).Hidden = (sh.Range("V5").Value2 = 1 Or (countNames >= 2 And countNames <= 4))
     sh.Rows(24).Hidden = (countNames = 0)
     sh.Rows(25).Hidden = (countNames < 3)
-    sh.Rows("27:28").Hidden = (sh.Range("V11").Value2 <> 1)
+    sh.Rows(27).Hidden = (sh.Range("V11").Value2 <> 1)
     RenderReceptionChoices sh
     sh.Rows(109).Hidden = True
     sh.Rows(110).Hidden = Not (editing Or sh.Range("V7").Value2 = 1)
@@ -1529,7 +1530,7 @@ Private Sub PaintChoice(ByVal sh As Worksheet, ByVal key As String, ByVal addr A
     With sh.Buttons(key)
         .Font.Size = 10
         .Font.Bold = selected
-        .Font.Color = IIf(selected, RGB(21, 87, 160), RGB(34, 34, 34))
+        .Font.Color = IIf(selected, RGB(21, 87, 160), IIf(Left$(key, 12) = "choice_slot_", RGB(23, 96, 43), RGB(34, 34, 34)))
     End With
     sh.Shapes(key).AlternativeText = "選択 " & label
     If selected Then marked(PickGroup(Split(key, "_")(1))) = key
@@ -1836,6 +1837,21 @@ Private Sub SnapshotHeader(ByVal sh As Worksheet, ByVal row As Long, ByVal label
     End With
 End Sub
 
+Private Sub ShowBackupStatus(ByVal status As String)
+    Dim sh As Worksheet, restoreProtection As Boolean, label As String
+    On Error GoTo Cleanup
+    Set sh = W(8)
+    restoreProtection = sh.ProtectContents Or sh.ProtectDrawingObjects
+    If restoreProtection Then sh.Unprotect
+    label = "バックアップ（" & status & "）"
+    With sh.Shapes("BackupNow")
+        .TextFrame.Characters.Text = label
+        .AlternativeText = label
+    End With
+Cleanup:
+    If restoreProtection Then sh.Protect UserInterfaceOnly:=True
+End Sub
+
 Public Sub BackupNow()
     Dim b As Workbook, c As Worksheet, v As Worksheet, p As Worksheet, ins As Worksheet
     Dim people As Collection, visits As Collection, names As Object, last As Object, counts As Object
@@ -1959,7 +1975,7 @@ Public Sub BackupNow()
     If MoveFileExW(StrPtr(tmp), StrPtr(root & "\面会予定_最新.xlsx"), 9) = 0 Then Err.Raise 5, , "閲覧用XLSXを置き換えられませんでした。"
     PruneDaily root & "\daily"
     Application.DisplayAlerts = oldAlerts
-    W(8).Range("C2").Value2 = "最終出力 " & Format$(Now, "mm/dd hh:nn")
+    ShowBackupStatus "最終 " & Format$(Now, "mm/dd hh:nn")
     lastBackup = Now
     backupPending = False
     ReleaseDbLock
@@ -1971,7 +1987,7 @@ Failed:
     If Not b Is Nothing Then b.Close False
     If Len(tmp) > 0 Then Kill tmp
     Application.DisplayAlerts = oldAlerts
-    W(8).Range("C2").Value2 = "バックアップ更新失敗"
+    ShowBackupStatus "更新失敗"
     MsgBox "バックアップ更新失敗。直前のCSV保存結果とは別です: " & reason, vbExclamation
 End Sub
 
@@ -2124,7 +2140,7 @@ End Sub
 Private Sub BackupIfStale()
     If lastBackup > 0 And Now - lastBackup < BackupIntervalMinutes / 1440# Then
         backupPending = True
-        W(8).Range("C2").Value2 = "最終出力 " & Format$(lastBackup, "mm/dd hh:nn") & "（以降の変更は未反映）"
+        ShowBackupStatus Format$(lastBackup, "mm/dd hh:nn") & " 未反映"
         ScheduleBackup
     Else
         BackupNow

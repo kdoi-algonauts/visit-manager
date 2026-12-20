@@ -74,8 +74,9 @@ class ResilienceTests(unittest.TestCase):
             for n in a.NAMES:(db/(n+".csv")).write_text("dummy")
             def exporter(rows,tmp,now):
                 with zipfile.ZipFile(tmp,"w") as z:z.writestr("xl/workbook.xml","test")
-            with patch.object(a,"db_path",side_effect=lambda i:db/(a.NAMES[i]+".csv")),patch.object(a,"persisted_rows",return_value=self.rows),patch.object(a,"export_emergency",side_effect=exporter),patch.object(a,"cell",return_value=Mock()):
+            with patch.object(a,"db_path",side_effect=lambda i:db/(a.NAMES[i]+".csv")),patch.object(a,"persisted_rows",return_value=self.rows),patch.object(a,"export_emergency",side_effect=exporter),patch.object(a,"show_backup_status") as status:
                 a._backup_locked()
+                status.assert_called_once_with("最終 "+a._last_backup.strftime("%m/%d %H:%M"))
             self.assertTrue(zipfile.is_zipfile(root/"backup"/"面会予定_最新.xlsx"))
     def test_reschedule_is_single_commit_and_rolls_back_on_failure(self):
         rid=a.next_visit_id([],50001,.5,"M"); old=(rid,1,"山田太郎",50001,.5,.52,"従来","長男",2,"予約済み","","")

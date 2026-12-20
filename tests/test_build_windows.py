@@ -116,13 +116,16 @@ class ReceptionExcelTests(unittest.TestCase):
         with zipfile.ZipFile(ROOT/'dist'/'面会管理_template.xlsx') as z:
             sheet = ET.fromstring(z.read('xl/worksheets/sheet1.xml'))
         heights = {int(row.get('r')):row.get('ht') for row in sheet.findall('.//{*}row')}
-        self.assertEqual({heights[i] for i in range(1,229)}, {'32'})
+        for height, rows in [(20,[8,14,27,98,104]),(24,[6,13]),(28,[1,3,99,102,105,108]),
+                             (30,[15]),(32,[4,110]),(46,[29,36,95])]:
+            self.assertEqual({float(heights[i]) for i in rows},{height})
+        merged = {m.get('ref') for m in sheet.findall('.//{*}mergeCell')}
+        self.assertTrue({'A6:B6','C6:D6','C1:D1','C8:F8','C14:F14','C27:F27'} <= merged)
         ps = (ROOT/'src/build-windows.ps1').read_text(encoding='utf-8-sig')
         startup = ps.split("Private Sub Workbook_Open()",1)[1].split("End Sub",1)[0]
         self.assertIn("ShowGuide", startup)
         self.assertNotIn("ShowToday", startup)
-        self.assertIn("$guide.Range('A29:F95').RowHeight = 46", ps)
-        self.assertLess(ps.index(".RowHeight = 32"), ps.index("function Add-Button"))
+        self.assertLess(ps.index("A2,A12,A26,A28"), ps.index("function Add-Button"))
 
     def test_picker_sources_match_template(self):
         vb = (ROOT/'src/vba/Database.bas').read_text()

@@ -7,7 +7,7 @@ import lo_adapter as a
 
 class WorkflowTests(unittest.TestCase):
     def show(self,flags,config=None):
-        rows=[Mock(IsVisible=True) for _ in range(228)]
+        rows=[Mock(IsVisible=i not in (2,12,26,28)) for i in range(1,229)]
         sheet=Mock();sheet.Rows.getByIndex.side_effect=lambda i:rows[i]
         sheet.DrawPage.Count=0
         cells={}
@@ -21,13 +21,18 @@ class WorkflowTests(unittest.TestCase):
         self.assertTrue(visible[4]);self.assertFalse(any(visible[i] for i in range(6,24)))
     def test_booked_only_exposes_existing_reservation(self):
         visible=self.show({"V5":1,"V6":1})
-        self.assertTrue(all(visible[i] for i in (6,7,8,9,11,12)))
+        self.assertTrue(all(visible[i] for i in (6,8,9,11)))
         self.assertFalse(any(visible[i] for i in range(13,24)))
+        self.assertFalse(visible[7])
+    def test_blocked_without_reservation_keeps_decision(self):
+        visible=self.show({"V5":1})
+        self.assertTrue(visible[7])
+        self.assertFalse(visible[8] or visible[14])
     def test_stable_booking_layout(self):
         base={"V5":1,"V7":1,"V11":1}
         visible=self.show(base)
-        self.assertTrue(all(visible[i] for i in (15,27,28,29,32,98,99,101,104,105,110)))
-        self.assertFalse(any(visible[i] for i in (5,16,17,18,19,20,21,22,23,109)))
+        self.assertTrue(all(visible[i] for i in (15,27,29,32,98,99,101,104,105,110)))
+        self.assertFalse(any(visible[i] for i in (2,5,7,12,16,17,18,19,20,21,22,23,26,28,109)))
         for extra in ({"V9":1},{"V9":1,"V10":1}):
             self.assertEqual(visible,self.show({**base,**extra}))
     def test_dropdown_fallback(self):

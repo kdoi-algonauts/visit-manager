@@ -452,12 +452,18 @@ def prune_generations(folder, csv_name, today):
         paths.sort(key=lambda p:p.name)
         for old in paths[:-1]:old.unlink()
 
+def show_backup_status(status):
+    try:
+        form=sheet(7).DrawPage.Forms.getByName("VisitControls")
+        form.getByName("manual_backup").Label="バックアップ（"+status+"）"
+    except Exception as exc:
+        print("Backup status warning:",exc)
+
 def backup_if_stale():
     global _backup_pending
     if _last_backup is not None and datetime.now()-_last_backup<BACKUP_INTERVAL:
         _backup_pending=True
-        try:cell(7,"C2").String=f"最終出力 {_last_backup:%m/%d %H:%M}（以降の変更は未反映）"
-        except Exception as exc:print("Backup status warning:",exc)
+        show_backup_status(f"{_last_backup:%m/%d %H:%M} 未反映")
         return
     backup_now()
 
@@ -467,7 +473,7 @@ def backup_now():
         with db_lock():_backup_locked()
     except Exception as exc:
         try:
-            cell(7,"C2").String="バックアップ更新失敗"
+            show_backup_status("更新失敗")
             notify("バックアップ更新失敗。直前のCSV保存結果とは別です: "+str(exc),True)
         except Exception as warning:print("Backup warning:",exc,warning)
 
@@ -500,7 +506,7 @@ def _backup_locked():
             else:seen.add(day)
         global _last_backup,_backup_pending
         _last_backup=now;_backup_pending=False
-        cell(7,"C2").String="最終出力 "+now.strftime("%m/%d %H:%M")
+        show_backup_status("最終 "+now.strftime("%m/%d %H:%M"))
 
 
 def close_app(*args):
@@ -536,7 +542,7 @@ def confirm(message):
     return box.execute()==uno.getConstantByName("com.sun.star.awt.MessageBoxResults.YES")
 
 # The spreadsheet owns all decision flags; this mapping only controls layout.
-UI_GROUPS=(("V5",6,7),("V6",8,11),("V5",12,12),("V7",13,15),("V11",16,16),("V8",17,18),("V7",19,19),("V9",20,22),("V10",23,23))
+UI_GROUPS=(("V5",6,7),("V6",8,11),("V7",13,15),("V11",16,16),("V8",17,18),("V7",19,19),("V9",20,22),("V10",23,23))
 UI_BUTTONS={"calendar_view":("V5","E6:F6"),"cancel_visit":("V6","D11:F11"),"start_change":("V6","B11:C11"),"register_visit":("V10","A110:D110")}
 
 QUICK_CHOICES={"choose_first":"A24:C24","choose_second":"D24:F24",
@@ -602,7 +608,7 @@ def refresh_ui():
     for idx,shown in ((23,len(candidates)>0),(24,len(candidates)>2)):
         line=s.Rows.getByIndex(idx)
         if line.IsVisible!=shown:line.IsVisible=shown
-    for r in (27,28):s.Rows.getByIndex(r-1).IsVisible=flags["V11"]
+    s.Rows.getByIndex(26).IsVisible=flags["V11"]
     config=choice_config() if cell(0,"B3").String=="READY" else {kind:(0,0) for kind in CHOICE_LAYOUT}
     update_choice_rows(s,flags,config)
     s.Rows.getByIndex(108).IsVisible=False
@@ -612,6 +618,7 @@ def refresh_ui():
         for row in range(first-1,last):
             obj=s.Rows.getByIndex(row)
             visible=flags[flag]
+            if row==6:visible=visible and not (flags["V6"] or flags["V7"])
             if row in (8,10):visible=visible and not changing
             if row==9:visible=changing
             if row in (18,21,22):visible=False
@@ -640,7 +647,7 @@ def refresh_ui():
             if kind=="slot":shown=shown and cell(0,f"E{40+index}").String=="可能"
             model.Label=cell(7,addr.split(":")[0]).String if shown else ""
             selected=model.Label.startswith("✓ ")
-            for prop,value in (("FontWeight",150.0 if selected else 100.0),("TextColor",0x1557A0 if selected else 0x222222),("BackgroundColor",0xC6E4FF if selected else 0xEEEEEE)):
+            for prop,value in (("FontWeight",150.0 if selected else 100.0),("TextColor",0x1557A0 if selected else 0x222222),("BackgroundColor",0xC6E4FF if selected else (0xD9F0DC if kind=="slot" else 0xEEEEEE))):
                 try:model.setPropertyValue(prop,value)
                 except Exception:pass
         elif model.Name in UI_BUTTONS:

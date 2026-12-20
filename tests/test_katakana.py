@@ -29,8 +29,10 @@ class KatakanaTests(unittest.TestCase):
             sheet=ET.fromstring(book.read("xl/worksheets/sheet3.xml"))
         for row in (8,107,207):
             formula=sheet.find(f'.//{{*}}c[@r="H{row}"]/{{*}}f').text
+            key=sheet.find(f'.//{{*}}c[@r="I{row}"]/{{*}}f').text
+            self.assertIn(f"FIND('受付'!$H$4,I{row})",formula)
             for col in "BCD":
-                self.assertIn(col+str(row),formula)
+                self.assertIn(col+str(row),key)
             self.assertIn("COUNTIF($H$7:H",formula)
         formulas=json.loads((ROOT/"src/formulas.json").read_text())
         for cell,col in [("F6","E"),("H6","F"),("C17","E"),("D17","F")]:

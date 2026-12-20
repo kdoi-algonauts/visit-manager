@@ -113,9 +113,8 @@ try {
     $guide.Range('B15:F15').ClearContents()
     $stage = '受付レイアウト'
     # Finalize geometry before adding any controls (including the toolbar).
-    $guide.Range('A1:F228').RowHeight = 32
-    # Two lines for the time interval and remaining capacity, including button borders.
-    $guide.Range('A29:F95').RowHeight = 46
+    # Use the role-specific heights from the common template before anchoring controls.
+    $guide.Range('A2,A12,A26,A28').EntireRow.Hidden = $true
     $guide.Range('A:A').ColumnWidth = 26
     $guide.Range('B:F').ColumnWidth = 19
     $guide.Range('A1:F228').VerticalAlignment = -4108
@@ -190,9 +189,7 @@ try {
     Add-Button $today "E3:F3" "来訪を確認" "TodayCompleted"
     Add-Button $today "G3:I3" "来訪なし" "TodayNoShow"
     Add-Button $guide "A1:B1" "本日の予定" "ShowToday"
-    $guide.Range("C1:D1").Merge()
     $stage = '日付・入力規則の設定'
-    $guide.Range("C1").Formula = '=IF(''氏名検索''!$B$3<>"READY","DB未読込・登録不可",IF(COUNTIFS(''予約管理''!$D$8:$D$3007,"<"&''氏名検索''!$AZ$1,''予約管理''!$J$8:$J$3007,"予約済み")>0,"過去未確定あり",""))'
     $people.Range('H:I').EntireColumn.Hidden = $true
     $guide.Range('G:AA').EntireColumn.Hidden = $true
     $reservations.Range('M:V').EntireColumn.Hidden = $true
@@ -236,7 +233,7 @@ try {
     foreach($entry in @(@($guide,'B9'),@($guide,'B16'),@($guide,'B20'),@($guide,'B21'),@($people,'E8:E507'),@($people,'F8:F507'),@($schedule,'C8:C207'),@($schedule,'F8:F207'),@($schedule,'G8:G207'))) {
         $entry[0].Range($entry[1]).Validation.ShowError = $true
     }
-    Add-Button $guide "E1:F1" "バックアップ出力" "BackupNow"
+    Add-Button $guide "E1:F1" "バックアップ（未出力）" "BackupNow"
     Add-Button $guide "B11:C11" "予約を変更" "StartChange"
     Add-Button $guide "A24:C24" "" "ChooseFirst"
     Add-Button $guide "D24:F24" "" "ChooseSecond"
@@ -246,8 +243,6 @@ try {
     $guide.Rows("24:25").Hidden = $true
     $guide.Range("X4").ClearContents()
     $guide.Range("X:X").EntireColumn.Hidden = $true
-    $guide.Range("A26:F26").Merge()
-    $guide.Range("A26").Formula = '=IF(COUNTA(''予約管理''!A8:A3007)>=2400,"予約DBが80%以上です。管理者へ連絡してください。","")'
     foreach($sheet in @($homeSheet,$people,$schedule,$policy,$reservations,$cal,$month,$guide,$today)) {$sheet.Protect()}
     $guide.Activate()
     $homeSheet.Visible = 0

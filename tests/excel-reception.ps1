@@ -16,7 +16,14 @@ function Assert-Picker($field, $count) {
 }
 function Assert-Layout {
     $height = $guide.Range('A1').Height
-    if ([math]::Abs($height - 32) -gt 1) { throw "Unexpected reception row height $height" }
+    if ([math]::Abs($height - 28) -gt 1) { throw "Unexpected reception row height $height" }
+    foreach ($r in 2,12,26,28) {
+        if (!$guide.Rows.Item($r).Hidden) { throw "Unused row $r visible" }
+    }
+    foreach ($r in 8,14,27,98,104) {
+        $line = $guide.Rows.Item($r)
+        if (!$line.Hidden -and [math]::Abs($line.Height - 20) -gt 1) { throw "Heading $r height" }
+    }
     foreach ($shape in $guide.Shapes) {
         if (!$shape.Visible) { continue }
         if ([string]::IsNullOrWhiteSpace($shape.AlternativeText)) { throw "Missing button description: $($shape.Name)" }
@@ -46,12 +53,12 @@ function Assert-Layout {
         }
         if ($row.EntireRow.Hidden -or $shape.Top -lt $row.Top -or
             $shape.Top + $shape.Height -gt $row.Top + $row.Height + 0.5 -or
-            $shape.Height -lt $height - 6) { throw "Button outside its row: $($shape.Name)" }
+            $shape.Height -lt $row.Height - 6) { throw "Button outside its row: $($shape.Name)" }
     }
     foreach ($addr in 'B9','B15','B16','A29','A30','A31','E29','E30','E31') {
         $cell = $guide.Range($addr)
         if ($cell.EntireRow.Hidden) { continue }
-        $expectedHeight = if ($cell.Row -ge 29) { 46 } else { $height }
+        $expectedHeight = if ($cell.Row -ge 29) { 46 } elseif ($cell.Row -eq 15) { 30 } else { 32 }
         if ($cell.Text -match '^#+$' -or [math]::Abs($cell.Height - $expectedHeight) -gt 1) {
             throw "Clipped cell or uneven row: $addr"
         }
@@ -365,7 +372,7 @@ End Function
     $guide.Range('B4').Value2 = 'ミカク'
     if ($engine.Range('L6').Value2 -ne 5) { throw 'Unconfirmed resident not selected' }
     if ($engine.Range('L7').Value2 -ne '過去未確定あり') { throw "Past unconfirmed not blocking: $($engine.Range('L7').Value2)" }
-    if ([string]$guide.Range('B7').Value2 -notlike '*実績が未確定*') { throw 'Past unconfirmed message missing' }
+    if ($guide.Rows.Item(8).Hidden -or [string]$guide.Range('C8').Value2 -notlike '*実績が未確定*') { throw 'Past unconfirmed message missing' }
     if ($guide.Shapes.Item('RegisterVisit').Visible) { throw 'Booking offered despite unconfirmed visit' }
 
     # Affiliation drop-downs follow visit_policy.csv (affiliations).
@@ -375,8 +382,10 @@ End Function
         if ($rule.Formula1 -ne $rules[$sheet][1]) { throw "$sheet affiliation list: $($rule.Formula1)" }
     }
 
-    # Loading writes the value-only backup and its time.
-    if ([string]$guide.Range('C2').Value2 -notlike '最終出力*') { throw "Backup status: $($guide.Range('C2').Value2)" }
+    # Explicit output must update the button even after pending changes.
+    $excel.Run("'$($book.Name)'!BackupNow")
+    if ($guide.Shapes.Item('BackupNow').TextFrame.Characters().Text -notlike 'バックアップ（最終 *）') { throw 'Backup timestamp missing' }
+    Assert-ReceptionProtected
     if (!(Test-Path -LiteralPath (Join-Path $temp 'backup/面会予定_最新.xlsx'))) { throw 'Backup workbook missing' }
     Write-Host 'Excel reception tests passed.'
 } finally {
