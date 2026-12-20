@@ -72,6 +72,8 @@ try {
         $btn = $sheet.Buttons().Add($range.Left + $gap, $range.Top + $gap, $range.Width - 2*$gap, $range.Height - 2*$gap)
         if ($sheet.Name -eq '受付') { $btn.Font.Size = 10 }
         $btn.Caption = $caption; $btn.OnAction = $action; $btn.Name = $name
+        $alt = if ($caption) { $caption } elseif ($action -eq 'ChooseReception') { '受付の選択候補' } else { '対象者を選択' }
+        $sheet.Shapes.Item($name).AlternativeText = $alt
         $btn.Placement = 1
         if ($sheet.Name -eq '受付' -and $range.Row -ge 6) {
             # Avoid collapsing controls when hiding their rows.

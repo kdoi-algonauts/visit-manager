@@ -1,4 +1,4 @@
-# 運用・障害対応（v0.26.3 開発プレビュー）
+# 運用・障害対応（v0.26.4 開発プレビュー）
 
 ## 更新
 - 入居者CSVの列順は `id,name,name_katakana,name_romaji,affiliation,status,room` です。room の値は空欄でも列は必要です。旧列順は読み込めません。

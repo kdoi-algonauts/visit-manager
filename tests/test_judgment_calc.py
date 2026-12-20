@@ -193,7 +193,10 @@ class JudgmentTests(unittest.TestCase):
         self.assertEqual(self.cell(0, "L7").String, "未来予約あり")
 
     def test_full_slot(self):
+        self.assertEqual(self.decide("7", 11), "可能")
+        self.assertEqual(self.cell(0, "AG8").Value, 0)
         self.assertEqual(self.decide("7", 10), "満枠")
+        self.assertGreater(self.cell(0, "AG8").Value, 0)
         self.assertEqual(self.decide("7", 10, "11:00～11:30"), "可能")
 
     def test_custom_affiliation_label_uses_shared_remaining(self):
