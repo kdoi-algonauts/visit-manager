@@ -81,7 +81,7 @@ UTF-8 BOM CSV。db/は運用データ、sample_data/は開発テスト用。
 
 ## 開発と配布
 Gitには src/、schema/、tests/、sample_data/、README.md を管理。生成された実行用ODS/XLSMと実データはGit管理しない。ただし、clone直後にビルドできるよう架空データのみの生成用テンプレート dist/面会管理_template.xlsx は同梱する。
-1. 開発者：artifact-toolが利用できるNode環境で node src/build.mjs を実行し、デモxlsx・判定式JSONを再生成。
+1. 開発者：判定式（`src/formulas.json`）は `src/build.mjs` が正本。式を変えたら Node だけで `node src/build.mjs --formulas-only` を実行して再生成し、`node src/build.mjs --check` で一致を確認する（artifact-tool は不要）。デモ用の `dist/面会管理_template.xlsx`（レイアウト・書式・入力規則・デモデータ）まで作り直すときだけ、`@oai/artifact-tool` が使える Node 環境で `node src/build.mjs` を実行する。Excel/Calc の生成時は formulas.json の式がテンプレートの式より優先されるので、式だけの変更ならテンプレートの再生成は不要。
 2. Windows Excel版：PowerShellで ./src/build-windows.ps1（既存出力を置換する場合のみ -Force）。
 3. Calc版：UNOが使用できるPythonで /usr/bin/python3 src/build_libreoffice.py。工程別の所要時間（ファイル読込、数式設定、範囲展開、UI、再計算、保存、マクロ埋込、合計）を表示する。
 4. 生成された面会管理.xlsmまたは面会管理.odsとdb/を同階層に置く。一つの運用環境では一種類のUIを共有して使う。実データをデモCSVで上書きしない。
