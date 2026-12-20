@@ -136,7 +136,7 @@ def configure(d):
     for i,spans in [(7,"B4 B15 B17 B18"),(2,"B8:B207 D8:E207 H8:H207"),(3,"B8 B10")]:
         for span in spans.split():
             rng=sh[i].getCellRangeByName(span);v=rng.Validation;v.ShowErrorMessage=False;rng.Validation=v
-    for i,spans in [(7,"B9 B10 B16 B20 B21"),(1,"D8:D507 E8:E507"),(2,"C8:C207 F8:F207 G8:G207")]:
+    for i,spans in [(7,"B9 B10 B16 B20 B21"),(1,"E8:E507 F8:F507"),(2,"C8:C207 F8:F207 G8:G207")]:
         for span in spans.split():
             rng=sh[i].getCellRangeByName(span);v=rng.Validation
             v.ShowErrorMessage=True;v.ErrorAlertStyle=uno.Enum("com.sun.star.sheet.ValidationAlertStyle","STOP")

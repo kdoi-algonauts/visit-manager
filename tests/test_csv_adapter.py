@@ -29,18 +29,18 @@ class DBTests(unittest.TestCase):
             self.assertEqual(sum(needle in r[1] for r in rows),expected)
     def test_roman_search_fixture(self):
         rows=self.data[0]
-        self.assertTrue(all(r[2] for r in rows))
+        self.assertTrue(all(r[3] for r in rows))
         for query,ids in (
             ("yamada",[1,2]),("yama taro",[1]),("taro yama",[1]),
             ("山田　太郎",[1]),("山田 HANAKO",[2]),("tamura sanae",[100]),
             ("*",[]),("not found",[])
         ):
-            hits=[r[0] for r in rows if all(word.lower() in (r[1]+" "+r[2]).lower() for word in query.split())]
+            hits=[r[0] for r in rows if all(word.lower() in (r[1]+" "+r[3]).lower() for word in query.split())]
             self.assertEqual(hits,ids,query)
     def test_old_header_rejected(self):
         with tempfile.TemporaryDirectory() as temp:
             p=Path(temp)/"resident_master.csv"
-            old="id,name,affiliation,status,name_romaji\n1,山田太郎,従来,alive,yamada taro\n"
+            old="id,name,name_romaji,affiliation,status,name_katakana\n1,山田太郎,yamada taro,従来,alive,ヤマダ タロウ\n"
             p.write_text(old,encoding="utf-8-sig")
             with patch.object(a,"db_path",return_value=p):
                 with self.assertRaises(ValueError):a.read_rows(0)
@@ -61,7 +61,7 @@ class DBTests(unittest.TestCase):
             a.validate(0,self.data[0]+self.data[0][:1])
     def test_status(self):
         with self.assertRaises(KeyError):
-            a.decode(0,4,"unknown")
+            a.decode(0,5,"unknown")
     def test_script_exports(self):
         self.assertEqual(len(set(f.__name__ for f in a.g_exportedScripts)),len(a.g_exportedScripts))
 if __name__=="__main__":unittest.main()

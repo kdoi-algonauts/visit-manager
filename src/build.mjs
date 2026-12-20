@@ -51,7 +51,7 @@ function db(s,title,widths,headers,rows,last,editable){
   s.freezePanes.freezeRows(7);
 }
 console.log('start data');
-const pp=(await read('resident_master')).map(r=>[+r[0],r[1],r[2]||null,r[3],jp[r[4]],r[5]||null]);
+const pp=(await read('resident_master')).map(r=>[+r[0],r[1],r[2]||null,r[3]||null,r[4],jp[r[5]]]);
 const ss=(await read('visit_schedule')).map(r=>[+r[0],serial(r[1]),r[2]||null,time(r[3]),time(r[4]),r[5],r[6],r[7]?+r[7]:null,r[8]||null]);
 const pol=(await read('visit_policy')).map(r=>[r[0],r[1]===''?null:r[0]==='booking_end_date'?serial(r[1]):isNaN(Number(r[1]))?r[1]:+r[1],r[2]]);
 const demoPolicy=Object.fromEntries(pol.map(([k,v])=>[k,v]));
@@ -59,7 +59,7 @@ const rel=demoPolicy.relationship_options.split('|');
 const visitorLimit=demoPolicy.max_visitors;
 const vv=(await read('visit_reservations')).map(r=>[+r[0],+r[1],r[2],serial(r[3]),time(r[4]),time(r[5]),r[6],r[7],+r[8],jp[r[9]],r[10]||null,r[11]||null]);
 demoVisits=vv.length;
-db(people,'入居者管理',[12,25,30,18,20,30,12],['ID','氏名','氏名ローマ字','所属','状態','氏名カタカナ'],pp,limits.people,true);
+db(people,'入居者管理',[12,25,30,30,18,20,12],['ID','氏名','氏名カタカナ','氏名ローマ字','所属','状態'],pp,limits.people,true);
 db(schedule,'日時管理',[10,16,14,14,14,18,15,12,34,13,13],['ID','日付','曜日','開始','終了','所属','ルール','定員','説明'],ss,limits.schedule,true);
 db(policy,'制約設定',[28,48,55,15],['設定キー','設定値','説明'],pol,limits.policy,true);
 db(visits,'予約管理（閲覧）',[12,12,25,16,12,12,20,20,12,18,16,25],['予約ID','入居者ID','氏名（予約時）','面会日','開始','終了','予約時所属','続柄','人数','状態','変更元ID','実績確認日時'],vv,limits.visits,false);
@@ -67,8 +67,8 @@ cell(people,'A5','カタカナは全角で入力（例：ヤマダ タロウ）�
 cell(policy,'A5','上限は日数・最終日の早い方。空欄は制約なし、日数0は本日のみ。');
 for(let i=0;i<pol.length;i++)if(pol[i][0]==='booking_end_date')policy.getRange('B'+(8+i)).setNumberFormat('yyyy-mm-dd');
 cell(visits,'A5','予約登録・取消・実績確定は氏名検索画面で行う。');
-people.getRange('D8:D507').dataValidation={rule:{type:'list',values:['従来','ユニット']}};
-people.getRange('E8:E507').dataValidation={rule:{type:'list',values:['通常','看取り','入院中','退所済み','死亡']}};
+people.getRange('E8:E507').dataValidation={rule:{type:'list',values:['従来','ユニット']}};
+people.getRange('F8:F507').dataValidation={rule:{type:'list',values:['通常','看取り','入院中','退所済み','死亡']}};
 schedule.getRange('C8:C207').dataValidation={rule:{type:'list',values:['MON','TUE','WED','THU','FRI','SAT','SUN']}};
 schedule.getRange('F8:F207').dataValidation={rule:{type:'list',values:['ALL','従来','ユニット']}};
 schedule.getRange('G8:G207').dataValidation={rule:{type:'list',values:['open','slot','closed']}};
@@ -131,7 +131,7 @@ f(ui,'U7','=IF($U$6='+maxDate+',"上限なし",'+dateWithDay('$U$6')+')');
 f(ui,'U8','=IF(AND(COUNTIF('+policyKeys+',"booking_horizon_days")=1,COUNTIF('+policyKeys+',"booking_end_date")=1),1,0)');
 f(ui,'B5','=IF($L$6="","対象者を選択",IF($L$7<>"",$L$7,IF(AND($L$5=$L$6,$M$5=$B$4),$N$5,"対象選択時に自動検索")))');
 const find=c=>'INDEX('+P(c)+',MATCH($L$6,'+P('A')+',0))';
-f(ui,'D6','=IF('+valid+','+find('B')+',"")');f(ui,'F6','=IF('+valid+','+find('D')+',"")');f(ui,'H6','=IF('+valid+','+find('E')+',"")');
+f(ui,'D6','=IF('+valid+','+find('B')+',"")');f(ui,'F6','=IF('+valid+','+find('E')+',"")');f(ui,'H6','=IF('+valid+','+find('F')+',"")');
 f(ui,'B7','=IF('+valid+',COUNTIFS('+V('B')+',$L$6,'+V('D')+',">="&TODAY(),'+V('J')+',"予約済み"),"")');
 // helper completed date avoids modern MAXIFS dependency
 const last='MAX('+V('T')+')';
@@ -152,7 +152,7 @@ people.getRange('G8:G107').formulas=Array.from({length:demoPeople},(_,i)=>{
   const r=i+8;
   const tokens=Array.from({length:8},(_,j)=>{
     const t=`'受付'!$H$${j+4}`;
-    return `OR(${t}="",ISNUMBER(FIND(${t},LOWER(B${r}&" "&C${r}&" "&SUBSTITUTE(SUBSTITUTE(F${r}," ",""),"　","")))))`;
+    return `OR(${t}="",ISNUMBER(FIND(${t},LOWER(B${r}&" "&D${r}&" "&SUBSTITUTE(SUBSTITUTE(C${r}," ",""),"　","")))))`;
   });
   return [`=IF(AND(A${r}<>"",'受付'!$G$4<>"",'受付'!$G$12="",${tokens.join(',')}),COUNTIF($G$7:G${r-1},">0")+1,0)`];
 });
@@ -173,7 +173,7 @@ schedule.getRange('J8:K37').formulas=Array.from({length:30},(_,i)=>{let r=i+8;re
 for(let i=0;i<20;i++){
  let r=17+i, idx=i+1;
  f(ui,'A'+r,'=IF(L'+r+'="","",'+idx+')');
- for(const [target,c] of [['L','A'],['B','B'],['C','D'],['D','E']])f(ui,target+r,'=IF(AND('+ready+',COUNTIF('+P('G')+',">0")>='+idx+'),INDEX('+P(c)+',MATCH('+idx+','+P('G')+',0)),"")');
+ for(const [target,c] of [['L','A'],['B','B'],['C','E'],['D','F']])f(ui,target+r,'=IF(AND('+ready+',COUNTIF('+P('G')+',">0")>='+idx+'),INDEX('+P(c)+',MATCH('+idx+','+P('G')+',0)),"")');
  for(const [target,c] of [['F','A'],['G','D'],['H','E'],['I','F'],['J','H'],['K','I']])f(ui,target+r,'=IF(AND('+valid+',COUNTIF('+V('S')+',">0")>='+idx+'),INDEX('+V(c)+',MATCH('+idx+','+V('S')+',0)),"")');
  let t=40+i;
  for(const [target,c] of [['A','A'],['B','D'],['C','E'],['D','H']])f(ui,target+t,'=IF(AND('+valid+',COUNTIF('+S('K')+',">0")>='+idx+'),INDEX('+S(c)+',MATCH('+idx+','+S('K')+',0)),"")');
@@ -389,7 +389,7 @@ f(guide,'V11','=IF(AND(V7=1,V8=0),1,0)');
 for(let i=0;i<500;i++){
  const r=40+i, m=17+i, p=8+i;
  const ref=c=>"'入居者管理'!"+c+p;
- f(guide,'P'+r,'=IF('+ref('A')+'="","",'+ref('B')+'&" / "&'+ref('D')+'&" / "&'+ref('E')+'&IF(COUNTIFS('+P('B')+','+ref('B')+','+P('D')+','+ref('D')+','+P('E')+','+ref('E')+')>1," （識別 "&'+ref('A')+'&"）",""))');
+ f(guide,'P'+r,'=IF('+ref('A')+'="","",'+ref('B')+'&" / "&'+ref('E')+'&" / "&'+ref('F')+'&IF(COUNTIFS('+P('B')+','+ref('B')+','+P('E')+','+ref('E')+','+P('F')+','+ref('F')+')>1," （識別 "&'+ref('A')+'&"）",""))');
  f(guide,'V'+r,'=IF(AND(P'+r+'<>"",P'+r+'=$B$4),'+(i+1)+',0)');
  f(guide,'M'+m,'=IF($B$4="",P'+r+',IFERROR(INDEX($P$40:$P$539,MATCH('+(i+1)+','+P('G')+',0)),""))');
 }
