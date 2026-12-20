@@ -110,6 +110,16 @@ Public Function TestMetrics() As String
     testRead = 0: testDraw = 0
 End Function
 
+Public Function TestFlush() As String
+    On Error GoTo Failed
+    FlushChoices
+    Application.Calculate
+    TestFlush = "OK"
+    Exit Function
+Failed:
+    TestFlush = Err.Description
+End Function
+
 Public Function TestChoice(ByVal key As String) As Long
     testRenders = 0
     ApplyChoice key
@@ -213,6 +223,9 @@ End Function
     }
     $guide.Range('B4').Value2 = 'ヤマダ'
     Assert-Picker B4 2
+    if ($guide.Range('M19').Value2 -or $guide.Range('M17').HasFormula -or $book.Worksheets.Item('入居者管理').Range('H8').HasFormula) {
+        throw 'Search output is stale or still formula-driven'
+    }
     Invoke-Button ChooseSecond
     if ($engine.Range('L6').Value2 -ne 2) { throw 'Wrong second resident' }
     Assert-Picker B17 96
@@ -240,24 +253,33 @@ End Function
     $stableTop = @{}
     foreach ($r in 29,98,99,104,105,110) { $stableTop[$r] = $guide.Rows.Item($r).Top }
     if ($guide.Range('E29').Text -notlike '*13:00～13:30*') { throw 'Time slot display is incomplete' }
+    $hash = (Get-FileHash (Join-Path $db 'visit_reservations.csv')).Hash
     Invoke-Choice 'choice_slot_2'
-    if (!$guide.Range('B16').Validation.Value -or
-        [math]::Abs([double]$engine.Range('D10').Value2 - 13/24) -gt 0.000001 -or
-        [math]::Abs([double]$engine.Range('F10').Value2 - 13.5/24) -gt 0.000001) {
-        throw 'Slot did not resolve to the expected times'
-    }
-    if ($guide.Range('A110').Text -ne '続柄を選択してください') { throw 'Relation guidance missing' }
+    $hint = $guide.Shapes.Item('DraftHint')
+    if (!$hint.Visible -or $hint.AlternativeText -ne '続柄を選択してください') { throw 'Relation guidance missing' }
     Assert-Picker B20 7
     Assert-Picker B21 3
     Invoke-Choice 'choice_relation_0'
     Invoke-Choice 'choice_relation_1'
-    if ($guide.Shapes.Item('choice_relation_0').TextFrame.Characters().Text.StartsWith('✓ ') -or $guide.Range('B20').Value2 -ne '子') { throw 'Stale relation selection' }
-    if ($guide.Range('A110').Text -ne '人数を選択してください' -or $guide.Shapes.Item('RegisterVisit').Visible) { throw 'Visitors guidance missing' }
+    if ($guide.Shapes.Item('choice_relation_0').TextFrame.Characters().Text.StartsWith('✓ ')) { throw 'Stale relation selection' }
+    if (!$hint.Visible -or $hint.AlternativeText -ne '人数を選択してください' -or $guide.Shapes.Item('RegisterVisit').Visible) { throw 'Visitors guidance missing' }
     Invoke-Choice 'choice_visitors_1'
-    if ($guide.Range('B21').Value2 -ne 2) { throw 'Wrong visitor count' }
+    if ($hint.Visible -or !$guide.Shapes.Item('RegisterVisit').Visible) { throw 'Confirmation missing' }
+    foreach ($cell in 'B16','B20','B21') {
+        if ($guide.Range($cell).Value2) { throw "Selection wrote to $cell before confirmation" }
+    }
+    if ($hash -ne (Get-FileHash (Join-Path $db 'visit_reservations.csv')).Hash) { throw 'Selection changed CSV' }
+    if ($excel.Run("'$($book.Name)'!TestFlush") -ne 'OK') { throw 'Choice transfer failed' }
+    if (!$guide.Range('B16').Validation.Value -or $guide.Range('B20').Value2 -ne '子' -or
+        $guide.Range('B21').Value2 -ne 2 -or $guide.Range('V10').Value2 -ne 1 -or
+        [math]::Abs([double]$engine.Range('D10').Value2 - 13/24) -gt 0.000001 -or
+        [math]::Abs([double]$engine.Range('F10').Value2 - 13.5/24) -gt 0.000001) {
+        throw 'Choice values did not reach the original booking decision'
+    }
     $guide.Range('B21').MergeArea.ClearContents()
     if ($guide.Shapes.Item('RegisterVisit').Visible) { throw 'Stale confirmation after clearing count' }
     $guide.Range('B21').Value2 = [double]2
+    Invoke-Choice 'choice_visitors_2'
     Assert-Layout
     if (!$guide.Shapes.Item('RegisterVisit').Visible) { throw 'Confirmation hidden' }
     foreach ($r in $stableTop.Keys) {
@@ -267,6 +289,16 @@ End Function
     if ($engine.Range('AG8').Value2 -ne 0) { throw 'Stale daily booking count' }
     Assert-Picker B16 2
     if ($guide.Range('B16').Value2 -or $guide.Shapes.Item('RegisterVisit').Visible) { throw 'Stale slot' }
+
+    if ($guide.Range('B20').Value2 -or $guide.Range('B21').Value2 -or $hint.Visible) { throw 'Draft leaked across dates' }
+    Invoke-Choice 'choice_visitors_0'
+    Invoke-Choice 'choice_relation_1'
+    Invoke-Choice 'choice_slot_0'
+    if (!$guide.Shapes.Item('RegisterVisit').Visible) { throw 'Reverse-order selection failed' }
+    $guide.Range('B4').Value2 = 'TARO　ヤマダ'
+    if ($engine.Range('L6').Value2 -ne 1 -or $guide.Shapes.Item('RegisterVisit').Visible) { throw 'Compound search or draft reset failed' }
+    $guide.Range('B4').Value2 = '見つからない氏名'
+    if ($guide.Range('M17').Value2 -or $engine.Range('L6').Value2) { throw 'Empty search retained a resident' }
 
     # A visit left unconfirmed yesterday blocks new bookings until staff record it.
     $guide.Range('B4').Value2 = 'ミカク'
