@@ -69,6 +69,14 @@ Private Function ReadText(ByVal p As String) As String
     ReadText = st.ReadText
     st.Close
 End Function
+' A CSV saved by Excel as "CSV (comma)" is Shift-JIS: reading it as UTF-8 leaves U+FFFD.
+' Stop there, before garbled names or relationships can be saved back.
+Private Function ReadCsvText(ByVal n As Long) As String
+    Dim s As String
+    s = ReadText(DbPath(n))
+    If InStr(s, ChrW(&HFFFD)) > 0 Then Err.Raise 5, , DbName(n) & " がUTF-8で保存されていないため読み込めません。Excelで直接開いて保存した可能性があります。db\backup の世代から戻すか、「CSV UTF-8」形式で保存し直してください。"
+    ReadCsvText = s
+End Function
 Private Sub WriteText(ByVal p As String, ByVal s As String)
     Dim st As Object
     Set st = CreateObject("ADODB.Stream")
@@ -412,7 +420,7 @@ Finish:
 End Sub
 Private Sub ReadDb(ByVal n As Long)
     Dim lines As Variant, f As Variant, x() As Variant, i As Long, c As Long, r As Long
-    lines = Split(Replace(ReadText(DbPath(n)), vbCrLf, vbLf), vbLf)
+    lines = Split(Replace(ReadCsvText(n), vbCrLf, vbLf), vbLf)
     If lines(0) <> Header(n) Then Err.Raise 5, , "CSVの見出し（列名・列順）が違います: " & DbName(n)
     ReDim x(1 To LastRow(n) - 7, 1 To NCols(n))
     For i = 1 To UBound(lines)
@@ -1197,7 +1205,7 @@ End Sub
 ' Value-only emergency workbook. Use persisted CSVs, not potentially edited sheets.
 Private Function CsvRows(ByVal n As Long) As Collection
     Dim lines As Variant, i As Long, a As Variant, result As New Collection
-    lines = Split(Replace(ReadText(DbPath(n)), vbCrLf, vbLf), vbLf)
+    lines = Split(Replace(ReadCsvText(n), vbCrLf, vbLf), vbLf)
     If lines(0) <> Header(n) Then Err.Raise 5, , "CSVの見出し（列名・列順）が違います。"
     For i = 1 To UBound(lines)
         If Len(lines(i)) > 0 Then
