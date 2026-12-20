@@ -17,11 +17,13 @@ import uno
 SHEET_NAMES = ("氏名検索","入居者管理","日時管理","制約設定","予約管理","月間カレンダー","月間予約一覧","受付","本日の予定")
 NAMES = ('resident_master', 'visit_schedule', 'visit_policy', 'visit_reservations')
 HEADERS = (
-    ('id', 'name', 'name_romaji', 'affiliation', 'status', 'name_katakana'),
+    ('id', 'name', 'name_katakana', 'name_romaji', 'affiliation', 'status'),
     ('id', 'date', 'day_of_week', 'start_time', 'end_time', 'affiliation', 'rule_type', 'capacity', 'description'),
     ('key', 'value', 'description'),
     ('id', 'resident_id', 'name', 'date', 'start_time', 'end_time', 'affiliation_at_booking', 'relationship', 'visitors_count', 'status', 'changed_from_id', 'confirmed_at'),
 )
+AFFILIATION_COL = HEADERS[0].index("affiliation")
+STATUS_COL = HEADERS[0].index("status")
 LIMITS = (500, 200, 13, 3000)
 RESIDENT = {'alive': '通常', 'end_of_life': '看取り', 'hospitalized': '入院中', 'discharged': '退所済み', 'deceased': '死亡'}
 VISIT = {'booked': '予約済み', 'completed': '実施済み', 'cancelled': '取消', 'no_show': '来訪なし'}
@@ -76,7 +78,7 @@ def decode(i,j,s):
         if not 0<=h<=24 or not 0<=m<60 or (h==24 and m!=0): raise ValueError("時刻形式")
         return (h*60+m)/1440
     if (i!=2 and j==0) or (i,j) in ((1,7),(3,1),(3,8),(3,10)): return positive(s)
-    if (i,j)==(0,4): return RESIDENT[s]
+    if (i,j)==(0,STATUS_COL): return RESIDENT[s]
     if (i,j)==(3,9): return VISIT[s]
     if i==2 and j==1 and s.isdigit(): return int(s)
     return text(s)
@@ -92,7 +94,7 @@ def encode(i,j,v):
         if abs(x-m)>0.000001 or not 0<=m<=1440: raise ValueError("時刻入力")
         return f"{m//60:02d}:{m%60:02d}"
     if (i!=2 and j==0) or (i,j) in ((1,7),(3,1),(3,8),(3,10)): return str(positive(v))
-    if (i,j)==(0,4): return {v:k for k,v in RESIDENT.items()}[v]
+    if (i,j)==(0,STATUS_COL): return {v:k for k,v in RESIDENT.items()}[v]
     if (i,j)==(3,9): return {v:k for k,v in VISIT.items()}[v]
     if i==2 and j==1 and isinstance(v,(int,float)): return str(int(v)) if v==int(v) else str(v)
     return text(v)
@@ -146,7 +148,7 @@ def validate(i,rows,resident_ids=None):
         if not a[0] or a[0] in ids: raise ValueError("ID/キー重複または未入力")
         ids.add(a[0])
         if i==0:
-            if not a[1].strip() or a[3] not in AFF or a[4] not in RESIDENT: raise ValueError("入居者の属性不正")
+            if not a[1].strip() or a[AFFILIATION_COL] not in AFF or a[STATUS_COL] not in RESIDENT: raise ValueError("入居者の属性不正")
         elif i==1:
             if a[1] and a[2]: raise ValueError("日付・曜日は排他")
             if a[2] not in ("","MON","TUE","WED","THU","FRI","SAT","SUN"): raise ValueError("曜日不正")
@@ -289,7 +291,7 @@ def emergency_tables(rows, now):
     return [
         ("月間カレンダー",cal,[4300]*7),
         ("全予約一覧",[("全未来予約・期間内実施済み・過去未確定",),(stamp,),("予約ID","日付","開始","終了","氏名","所属","続柄","人数","状態")]+future,[2300,3300,2000,2000,4300,2600,2600,1600,2600]),
-        ("入居者一覧",[("入居者一覧",),(stamp,),("ID","氏名","所属","状態","最終面会日")]+[(r[0],r[1],r[3],r[4],last.get(r[0],"")) for r in rows[0]],[1800,4300,2600,2600,3300]),
+        ("入居者一覧",[("入居者一覧",),(stamp,),("ID","氏名","所属","状態","最終面会日")]+[(r[0],r[1],r[AFFILIATION_COL],r[STATUS_COL],last.get(r[0],"")) for r in rows[0]],[1800,4300,2600,2600,3300]),
         ("緊急時の操作手順",[("緊急時の操作手順",),(stamp,),("これは閲覧用の記録です。正本は db 内のCSVです。",),("出力日時を確認。古い場合は最新のCSVと照合してください。",),("新規・変更は仮受付とし、受付日時・氏名・希望日時・連絡先を別紙に記録。",),("実績・取消も別紙に記録し、復旧後に正式DBへ照合・反映。",),("このファイルの編集内容はDBに反映されません。",)],[21000])
     ]
 
@@ -591,7 +593,7 @@ def add_current(*args):
     if len(rows)>=LIMITS[i]: raise ValueError("行数上限")
     next_id=max((positive(r[0]) for r in rows),default=0)+1
     new=[next_id]+[""]*(len(HEADERS[i])-1)
-    if i==0: new[4]="通常"
+    if i==0: new[STATUS_COL]="通常"
     put(i,rows+[tuple(new)])
     doc().CurrentController.select(sheet(i+1).getCellByPosition(1,7+len(rows)))
 
@@ -1024,7 +1026,7 @@ def change_warnings(index, proposed, people, visits):
     if index==0:
         lookup={r[0]:r for r in proposed}
         return [f"{r[2]}: 状態または所属の変更（予約 {r[0]}）" for r in future
-                if r[1] not in lookup or lookup[r[1]][4] not in ("通常","看取り") or lookup[r[1]][3]!=r[6]]
+                if r[1] not in lookup or lookup[r[1]][STATUS_COL] not in ("通常","看取り") or lookup[r[1]][AFFILIATION_COL]!=r[6]]
     if index==1:
         # Warn when an existing booking no longer fits one basic slot/open
         # or overlaps a closed rule; preserve records even if settings change.
@@ -1034,7 +1036,7 @@ def change_warnings(index, proposed, people, visits):
             weekday=("MON","TUE","WED","THU","FRI","SAT","SUN")[day.weekday()]
             applicable=[x for x in proposed if (x[1]=="" or x[1]==r[3]) and (x[2]=="" or x[2]==weekday) and x[5] in ("ALL",r[6])]
             person=next((p for p in people if p[0]==r[1]),None)
-            if person and person[4]=="看取り":continue
+            if person and person[STATUS_COL]=="看取り":continue
             if not any(x[6]=="open" and x[3]<=r[4] and x[4]>=r[5] for x in applicable) or not any(x[6]=="slot" and x[5]==r[6] and x[3]==r[4] and x[4]==r[5] for x in applicable) or any(x[6]=="closed" and x[3]<r[5] and x[4]>r[4] for x in applicable):
                 result.append(f"{r[2]}: 日時制約と競合（予約 {r[0]}）")
         return result

@@ -1,6 +1,7 @@
-# 運用・障害対応（v0.22.0 開発プレビュー）
+# 運用・障害対応（v0.22.1 開発プレビュー）
 
 ## 更新
+- 入居者CSVの列順は `id,name,name_katakana,name_romaji,affiliation,status` です。旧列順は読み込めません。
 - 受付UIを全員が閉じてから、db/ の全CSVを別媒体にバックアップ。
 - 現行の [CSV定義](schema/schema.json) と列名・列順が一致する4ファイルを使用します。visit_policy.csv では既存の5キーに加え、以下の2キーが必要です。実データをサンプルで上書きしないでください。
 

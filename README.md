@@ -1,10 +1,10 @@
-# 面会管理 v0.22.0 — 開発プレビュー
+# 面会管理 v0.22.1 — 開発プレビュー
 
 ## 氏名検索
 
 受付の氏名欄では、漢字、全角カタカナ、ローマ字を組み合わせて検索できます。例として「ヤマダ」は山田姓の候補、「ヤマダタロウ」「山田 タロウ」「ヤマダ taro」はサンプルの山田太郎に一致します。姓と名は空白で区切って逆順でも検索できます。入力をEnterで確定すると、1名の場合はその人の予約状況を表示します。複数の場合は氏名欄の下に先頭4名までボタンを表示します。所属・状態を確認して選んでください。全候補は氏名欄の▼から選べます。
 
-入居者管理のF列「氏名カタカナ」に確認済みの読みを入力してDB保存します。姓と名の間の全角・半角スペースは任意です。空欄でも漢字・ローマ字の検索は利用できます。
+入居者管理のC列「氏名カタカナ」に確認済みの読みを入力してDB保存します。姓と名の間の全角・半角スペースは任意です。空欄でも漢字・ローマ字の検索は利用できます。
 
 ## 続柄と人数の設定
 
@@ -45,7 +45,7 @@
 
 ## DB
 UTF-8 BOM CSV。db/は運用データ、sample_data/は開発テスト用。
-- resident_master.csv: id, name, name_romaji（空欄可、検索用ローマ字）, affiliation, status, name_katakana（全角カタカナ、空欄可）。statusは alive / end_of_life / hospitalized / discharged / deceased。idは不変、同姓同名はIDで区別。
+- resident_master.csv: id, name, name_katakana（全角カタカナ、空欄可）, name_romaji（空欄可、検索用ローマ字）, affiliation, status。statusは alive / end_of_life / hospitalized / discharged / deceased。idは不変、同姓同名はIDで区別。
 - visit_schedule.csv: id,date,day_of_week,start_time,end_time,affiliation,rule_type,capacity,description。日付と曜日は排他、どちらも空欄なら毎日。open=営業時間、slot=基本予約枠、closed=除外。open/closedの所属はALL可、slotは所属ごと。枠ごとの開始・終了により15/30/60分等を設定。定員はslotのみ、予約組数。
 - visit_policy.csv: key,value,description。min_gap_days=3、gap_mode=clear_days、max_future_bookings=1、booking_horizon_days=90、booking_end_dateは空欄。日数と固定最終日を併用すると早い方が予約期限です。clear_daysは丸3日空ける（15日実施なら19日以降）、date_differenceは日付差3日（18日以降）。
 - visit_reservations.csv: 予約ID、入居者ID、氏名（予約時の参考情報）、面会日、開始・終了、予約時所属、続柄、人数、status（booked/completed/cancelled/no_show）、changed_from_id、confirmed_at。取消も履歴に残す。

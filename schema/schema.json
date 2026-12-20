@@ -2,10 +2,10 @@
   "resident_master": [
     "id",
     "name",
+    "name_katakana",
     "name_romaji",
     "affiliation",
-    "status",
-    "name_katakana"
+    "status"
   ],
   "visit_schedule": [
     "id",

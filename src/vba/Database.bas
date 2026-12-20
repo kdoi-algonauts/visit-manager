@@ -11,6 +11,8 @@ Private calendarNotesBusy As Boolean
 Private todayTouched As Object
 Private diskSnapshots(2 To 5) As String
 Private lockDepth As Long
+Private Const ResidentAffiliation As Long = 5
+Private Const ResidentStatus As Long = 6
 ' BEGIN RECEPTION
 Private Const VisitDateCell As String = "B15"
 Private Const SlotCell As String = "B16"
@@ -36,7 +38,7 @@ Private Function DbName(ByVal n As Long) As String
     DbName = Choose(n - 1, "resident_master.csv", "visit_schedule.csv", "visit_policy.csv", "visit_reservations.csv")
 End Function
 Private Function Header(ByVal n As Long) As String
-    Header = Choose(n - 1, "id,name,name_romaji,affiliation,status,name_katakana", "id,date,day_of_week,start_time,end_time,affiliation,rule_type,capacity,description", "key,value,description", "id,resident_id,name,date,start_time,end_time,affiliation_at_booking,relationship,visitors_count,status,changed_from_id,confirmed_at")
+    Header = Choose(n - 1, "id,name,name_katakana,name_romaji,affiliation,status", "id,date,day_of_week,start_time,end_time,affiliation,rule_type,capacity,description", "key,value,description", "id,resident_id,name,date,start_time,end_time,affiliation_at_booking,relationship,visitors_count,status,changed_from_id,confirmed_at")
 End Function
 Private Function LastRow(ByVal n As Long) As Long
     LastRow = Choose(n - 1, 507, 207, 20, 3007)
@@ -123,7 +125,7 @@ Private Function StatusText(ByVal s As String, ByVal toLabel As Boolean) As Stri
     Err.Raise 5, , "Unknown status: " & s
 End Function
 Private Function StatusCol(ByVal n As Long, ByVal c As Long) As Boolean
-    StatusCol = (n = 2 And c = 5) Or (n = 5 And c = 10)
+    StatusCol = (n = 2 And c = ResidentStatus) Or (n = 5 And c = 10)
 End Function
 Private Function PositiveInt(ByVal v As Variant) As Long
     If Not IsNumeric(v) Then Err.Raise 5, , "Integer required."
@@ -189,8 +191,8 @@ End Function
 Private Sub ValidateRow(ByVal n As Long, ByVal a As Variant)
     Dim s As String
     If n = 2 Then
-        If Len(Trim$(a(2))) = 0 Or (a(4) <> "従来" And a(4) <> "ユニット") Then Err.Raise 5, , "Name or affiliation invalid."
-        If InStr("|alive|end_of_life|hospitalized|discharged|deceased|", "|" & a(5) & "|") = 0 Then Err.Raise 5, , "Resident status invalid."
+        If Len(Trim$(a(2))) = 0 Or (a(ResidentAffiliation) <> "従来" And a(ResidentAffiliation) <> "ユニット") Then Err.Raise 5, , "Name or affiliation invalid."
+        If InStr("|alive|end_of_life|hospitalized|discharged|deceased|", "|" & a(ResidentStatus) & "|") = 0 Then Err.Raise 5, , "Resident status invalid."
     ElseIf n = 3 Then
         If a(2) <> "" And a(3) <> "" Then Err.Raise 5, , "Supply date or weekday, not both."
         If a(3) <> "" And InStr("|MON|TUE|WED|THU|FRI|SAT|SUN|", "|" & a(3) & "|") = 0 Then Err.Raise 5, , "Invalid weekday."
@@ -498,7 +500,7 @@ Public Sub AddCurrent()
     If n <> 2 And n <> 3 Then Exit Sub
     r = NewRow(n)
     W(n).Cells(r, 1).Value2 = NextId(n)
-    If n = 2 Then W(n).Cells(r, 5).Value2 = "通常"
+    If n = 2 Then W(n).Cells(r, ResidentStatus).Value2 = "通常"
     W(n).Cells(r, 2).Select
     Exit Sub
 Failed:
@@ -1196,8 +1198,8 @@ Public Sub BackupNow()
     SnapshotHeader p, 3, Array("ID", "氏名", "所属", "状態", "最終面会日")
     pr = 4
     For Each a In people
-        p.Cells(pr, 1) = CLng(a(1)): p.Cells(pr, 2) = a(2): p.Cells(pr, 3) = a(4)
-        p.Cells(pr, 4) = StatusText(CStr(a(5)), True)
+        p.Cells(pr, 1) = CLng(a(1)): p.Cells(pr, 2) = a(2): p.Cells(pr, 3) = a(ResidentAffiliation)
+        p.Cells(pr, 4) = StatusText(CStr(a(ResidentStatus)), True)
         If last.Exists(a(1)) Then p.Cells(pr, 5) = CDbl(CDate(last(a(1))))
         pr = pr + 1
     Next
@@ -1397,8 +1399,8 @@ Private Function WarnSettings(ByVal n As Long) As Boolean
                 If IsError(hit) Then
                     cnt = cnt + 1
                 Else
-                    status = W(2).Cells(hit + 7, 5).Value2
-                    If (status <> "通常" And status <> "看取り") Or W(2).Cells(hit + 7, 4).Value2 <> W(5).Cells(r, 7).Value2 Then cnt = cnt + 1
+                    status = W(2).Cells(hit + 7, ResidentStatus).Value2
+                    If (status <> "通常" And status <> "看取り") Or W(2).Cells(hit + 7, ResidentAffiliation).Value2 <> W(5).Cells(r, 7).Value2 Then cnt = cnt + 1
                 End If
             Else
                 cnt = cnt + 1
