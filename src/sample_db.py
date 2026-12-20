@@ -22,9 +22,15 @@ def shift_days(today):
 def shifted_rows(path, column, days):
     with path.open(encoding="utf-8-sig", newline="") as f:
         rows = list(csv.reader(f))
+    def shift_id(ident):
+        if not ident: return ident
+        return (date.fromisoformat(f"{ident[:4]}-{ident[4:6]}-{ident[6:8]}")+timedelta(days=days)).strftime("%Y%m%d")+ident[8:]
     for row in rows[1:]:
         if row[column]:
             row[column] = (date.fromisoformat(row[column]) + timedelta(days=days)).isoformat()
+        if path.name=="visit_reservations.csv":
+            row[0]=shift_id(row[0])
+            row[10]=shift_id(row[10])
     return rows
 
 def create(destination, today=None):

@@ -8,6 +8,7 @@ from contextlib import contextmanager
 from functools import wraps
 import io
 import os
+import re
 import shutil
 from datetime import date, timedelta, datetime
 from pathlib import Path
@@ -30,7 +31,7 @@ VISIT = {'booked': '予約済み', 'completed': '実施済み', 'cancelled': '�
 RECEPTION = {'VisitDateCell': 'B15', 'SlotCell': 'B16', 'StartCell': 'B17', 'EndCell': 'B18', 'RelationCell': 'B20', 'VisitorsCell': 'B21', 'BookingCell': 'B9', 'ChangeIdCell': 'X4'}
 EPOCH = date(1899,12,30)
 AFF = ("従来","ユニット")  # default when visit_policy.csv has no affiliations key
-OPTIONAL_POLICY_KEYS = ("affiliations",)
+OPTIONAL_POLICY_KEYS = ("affiliations","affiliation_codes")
 REQUIRED_POLICY_COUNT = 7
 
 def doc():
@@ -69,6 +70,22 @@ def text(v):
         raise ValueError("不正な文字列です。")
     return s
 
+def visit_id(value):
+    if not isinstance(value,str) or not re.fullmatch(r"[0-9]{12}[a-z]{2}[A-Z]",value):
+        raise ValueError("予約ID形式不正（YYYYMMDDHHMM＋小文字2字＋所属大文字1字）")
+    return value
+
+def visit_minute(day,start):
+    return encode(3,3,day).replace("-","")+encode(3,4,start).replace(":","")
+
+def next_visit_id(rows,day,start,code):
+    prefix=visit_minute(day,start)
+    if not re.fullmatch("[A-Z]",code): raise ValueError("所属コード不正")
+    last=max((visit_id(r[0])[12:14] for r in rows if str(r[0])[:12]==prefix),default="")
+    index=26*(ord(last[0])-97)+ord(last[1])-97+1 if last else 0
+    if index>=676: raise ValueError("同時刻の予約識別子が上限（zz）に達しました。")
+    return prefix+chr(97+index//26)+chr(97+index%26)+code
+
 def decode(i,j,s):
     if s=="": return ""
     if (i,j) in ((1,1),(3,3)):
@@ -79,7 +96,8 @@ def decode(i,j,s):
         h,m=map(int,s.split(":"))
         if not 0<=h<=24 or not 0<=m<60 or (h==24 and m!=0): raise ValueError("時刻形式")
         return (h*60+m)/1440
-    if (i!=2 and j==0) or (i,j) in ((1,7),(3,1),(3,8),(3,10)): return positive(s)
+    if (i,j) in ((3,0),(3,10)): return visit_id(s)
+    if (i in (0,1) and j==0) or (i,j) in ((1,7),(3,1),(3,8)): return positive(s)
     if (i,j)==(0,STATUS_COL): return RESIDENT[s]
     if (i,j)==(3,9): return VISIT[s]
     if i==2 and j==1 and s.isdigit(): return int(s)
@@ -95,7 +113,8 @@ def encode(i,j,v):
         x=float(v)*1440; m=round(x)
         if abs(x-m)>0.000001 or not 0<=m<=1440: raise ValueError("時刻入力")
         return f"{m//60:02d}:{m%60:02d}"
-    if (i!=2 and j==0) or (i,j) in ((1,7),(3,1),(3,8),(3,10)): return str(positive(v))
+    if (i,j) in ((3,0),(3,10)): return visit_id(v)
+    if (i in (0,1) and j==0) or (i,j) in ((1,7),(3,1),(3,8)): return str(positive(v))
     if (i,j)==(0,STATUS_COL): return {v:k for k,v in RESIDENT.items()}[v]
     if (i,j)==(3,9): return {v:k for k,v in VISIT.items()}[v]
     if i==2 and j==1 and isinstance(v,(int,float)): return str(int(v)) if v==int(v) else str(v)
@@ -143,6 +162,22 @@ def policy_affiliations(rows):
             return affiliation_options(value)
     return AFF
 
+def affiliation_codes(value):
+    result={}
+    for item in choice_list(value,"所属コード"):
+        name,sep,code=item.rpartition(":")
+        if not sep or not name or name!=name.strip(" 　") or not re.fullmatch("[A-Z]",code) or name in result or code in result.values():
+            raise ValueError("所属コードは 所属名:大文字1字 を | で区切り、重複しない値にしてください。")
+        result[name]=code
+    return result
+
+def policy_affiliation_codes(rows):
+    values={key:value for key,value,*_ in rows}
+    codes=affiliation_codes(values.get("affiliation_codes","従来:M|ユニット:U"))
+    if set(policy_affiliations(rows))-codes.keys():
+        raise ValueError("すべての所属に予約ID用の affiliation_codes を設定してください。")
+    return codes
+
 def visitor_limit(value):
     limit = positive(value)
     if limit > 32767:
@@ -163,7 +198,7 @@ def check_visitors(rows, relation, count):
     return count
 
 def validate(i,rows,resident_ids=None,affiliations=AFF):
-    ids=set(); result=[]
+    ids=set(); sequences=set(); result=[]
     for r in rows:
         a=tuple(encode(3,3,v) if i==2 and r[0]=="booking_end_date" and j==1 and v!="" else encode(i,j,v) for j,v in enumerate(r))
         if not a[0] or a[0] in ids: raise ValueError("ID/キー重複または未入力")
@@ -183,6 +218,7 @@ def validate(i,rows,resident_ids=None,affiliations=AFF):
             elif a[0]=="relationship_options": relationship_options(a[1])
             elif a[0]=="max_visitors": visitor_limit(a[1])
             elif a[0]=="affiliations": affiliation_options(a[1])
+            elif a[0]=="affiliation_codes": affiliation_codes(a[1])
             elif a[0]=="gap_mode":
                 if a[1] not in ("clear_days","date_difference"): raise ValueError("間隔モード不正")
             elif a[0]=="booking_horizon_days":
@@ -192,9 +228,14 @@ def validate(i,rows,resident_ids=None,affiliations=AFF):
             else: raise ValueError("設定キー不正")
         else:
             if not all(a[j] for j in (1,2,3,4,5,6,7,8,9)) or a[4]>=a[5] or a[9] not in VISIT: raise ValueError("予約データ不正")
+            if a[0][:12]!=visit_minute(r[3],r[4]): raise ValueError("予約IDの日時不一致")
+            if a[0][:14] in sequences: raise ValueError("同時刻の予約識別子重複")
+            sequences.add(a[0][:14])
+            if a[10]==a[0]: raise ValueError("変更元IDが自身を参照しています")
             if resident_ids is not None and a[1] not in resident_ids: raise ValueError("入居者ID不明")
         result.append(a)
     if i==2 and len(ids-set(OPTIONAL_POLICY_KEYS))!=REQUIRED_POLICY_COUNT: raise ValueError("visit_policy.csv の設定は7件必要です。sample_data の設定キーと照合してください。")
+    if i==2: policy_affiliation_codes(rows)
     return result
 
 def validated(i,rows):
@@ -312,7 +353,7 @@ def month_end(day):
 def emergency_tables(rows, now):
     today=now.date(); start=date_serial(today); end=date_serial(month_end(today))
     people={r[0]:r for r in rows[0]}
-    visits=sorted(rows[3],key=lambda r:(r[3],r[4],r[0]))
+    visits=sorted(rows[3],key=lambda r:r[0])
     last={}
     for r in visits:
         if r[9]=="実施済み" and r[3]<=start:last[r[1]]=max(last.get(r[1],0),r[3])
@@ -337,7 +378,7 @@ def emergency_tables(rows, now):
         cal.append(("",)*7)
     return [
         ("月間カレンダー",cal,[4300]*7),
-        ("全予約一覧",[("全未来予約・期間内実施済み・過去未確定",),(stamp,),("予約ID","日付","開始","終了","氏名","所属","続柄","人数","状態")]+future,[2300,3300,2000,2000,4300,2600,2600,1600,2600]),
+        ("全予約一覧",[("全未来予約・期間内実施済み・過去未確定",),(stamp,),("予約ID","日付","開始","終了","氏名","所属","続柄","人数","状態")]+future,[3500,3300,2000,2000,4300,2600,2600,1600,2600]),
         ("入居者一覧",[("入居者一覧",),(stamp,),("ID","氏名","所属","状態","最終面会日")]+[(r[0],r[1],r[AFFILIATION_COL],r[STATUS_COL],last.get(r[0],"")) for r in rows[0]],[1800,4300,2600,2600,3300]),
         ("緊急時の操作手順",[("緊急時の操作手順",),(stamp,),("これは閲覧用の記録です。正本は db 内のCSVです。",),("出力日時を確認。古い場合は最新のCSVと照合してください。",),("新規・変更は仮受付とし、受付日時・氏名・希望日時・連絡先を別紙に記録。",),("実績・取消も別紙に記録し、復旧後に正式DBへ照合・反映。",),("このファイルの編集内容はDBに反映されません。",)],[21000])
     ]
@@ -515,7 +556,7 @@ def refresh_ui():
     flags={flag:cell(7,flag).Value==1 for flag,_,_ in UI_GROUPS}
     if flags["V6"] and cell(0,"B7").Value+cell(0,"F7").Value==1 and not input_cell("B13").String:
         input_cell("B13").String=cell(7,"N40").String
-    changing=bool(cell(7,RECEPTION["ChangeIdCell"]).Value)
+    changing=bool(cell(7,RECEPTION["ChangeIdCell"]).String)
     candidates={} if flags["V5"] else name_choices()
     for idx,shown in ((23,len(candidates)>0),(24,len(candidates)>2)):
         line=s.Rows.getByIndex(idx)
@@ -751,14 +792,15 @@ def register_visit(*args):
     guard();ensure_saved();calc();guard_selection()
     if cell(0,"B11").String not in ("可能","可能（看取り）"): raise ValueError("予約不可: "+cell(0,"B11").String)
     rows=raw_rows(3)
-    change_id=int(cell(7,RECEPTION["ChangeIdCell"]).Value)
+    change_id=cell(7,RECEPTION["ChangeIdCell"]).String
     if change_id:
         old=next((r for r in rows if r[0]==change_id and r[1]==cell(0,"L6").Value and r[9]=="予約済み"),None)
         if old is None or old[3]<date_serial(date.today()):raise ValueError("変更元予約が無効です。")
     if len(rows)>=LIMITS[3]: raise ValueError("予約行数上限。管理者へ連絡してください。")
     relation=text(cell(0,"H10").String)
     visitors=check_visitors(raw_rows(2),relation,cell(0,"J10").Value)
-    row=(max((positive(r[0]) for r in rows),default=0)+1,positive(cell(0,"L6").Value),text(cell(0,"D6").String),
+    code=policy_affiliation_codes(raw_rows(2))[cell(0,"F6").String]
+    row=(next_visit_id(rows,cell(0,"B10").Value,cell(0,"D10").Value,code),positive(cell(0,"L6").Value),text(cell(0,"D6").String),
          cell(0,"B10").Value,cell(0,"D10").Value,cell(0,"F10").Value,cell(0,"F6").String,
          relation,visitors,"予約済み",change_id or "","")
     before=cell(7,"X6").String if change_id else "新規予約"
@@ -792,7 +834,7 @@ def status_transition(record, target, now, correction=False):
 def change_visit_status(rid,target,resident=None,correction=False):
     rows=raw_rows(3)
     for pos,r in enumerate(rows):
-        if positive(r[0])!=rid:continue
+        if r[0]!=rid:continue
         if resident is not None and positive(r[1])!=resident:
             raise ValueError("対象者・予約状態を確認してください。")
         if not status_transition(r,target,datetime.now(),correction):return False
@@ -809,8 +851,8 @@ def change_visit_status(rid,target,resident=None,correction=False):
 @action
 def cancel_visit(*args):
     guard();ensure_saved();calc();guard_selection()
-    if cell(7,RECEPTION["ChangeIdCell"]).Value:raise ValueError("先に「変更をやめる」を押してください。")
-    rid=positive(cell(0,"B13").Value);resident=positive(cell(0,"L6").Value)
+    if cell(7,RECEPTION["ChangeIdCell"]).String:raise ValueError("先に「変更をやめる」を押してください。")
+    rid=visit_id(cell(0,"B13").String);resident=positive(cell(0,"L6").Value)
     if not change_visit_status(rid,"取消",resident):return
     clear_change();input_cell("B13").String="";clear_draft();refresh_next();notify("予約をキャンセルしました。")
 
@@ -910,7 +952,7 @@ def _name_changed(*args):
 def _input_changed(*args):
     if enforce_minimum_date(True):return
     if input_cell("B10").Value!=cell(7,"V12").Value:
-        if cell(7,RECEPTION["ChangeIdCell"]).Value:
+        if cell(7,RECEPTION["ChangeIdCell"]).String:
             for key in ("SLOT","D10","F10"):input_cell(key).String=""
         else:clear_draft()
 
@@ -1105,7 +1147,7 @@ def daily_rows(rows, now, touched=()):
                     "● 未" if r[9]=="予約済み" else "○ 未",
                     "● 済" if r[9]=="実施済み" else "○ 済" if r[9]=="予約済み" else "—")
                    for r in rows[3] if (r[3]==today and r[9] in ("予約済み","実施済み","来訪なし"))
-                   or (r[3]<today and (r[9]=="予約済み" or (r[0] in touched and r[9] in ("実施済み","来訪なし"))))],key=lambda r:(r[1],r[2],r[0]))
+                   or (r[3]<today and (r[9]=="予約済み" or (r[0] in touched and r[9] in ("実施済み","来訪なし"))))],key=lambda r:r[0])
 
 def daily_summary(data,current):
     today=[r for r in data if r[1]==current]
@@ -1145,7 +1187,7 @@ def direct_status(target, row=None):
         if address.StartRow!=address.EndRow:raise ValueError("予約行を1行選択してください。")
         row=address.StartRow
     if row<7 or row>=7+LIMITS[3]:raise ValueError("対象の予約行を選択してください。")
-    rid=positive(sheet(8).getCellByPosition(0,row).Value)
+    rid=visit_id(sheet(8).getCellByPosition(0,row).String)
     if change_visit_status(rid,target,correction=True):
         _today_touched.add(rid)
         refresh_next();render_today()
@@ -1197,20 +1239,20 @@ def change_warnings(index, proposed, people, visits):
     return ["制約変更は既存予約を自動取消しません。"] if future else []
 
 def clear_change():
-    cell(7,RECEPTION["ChangeIdCell"]).Value=0
+    cell(7,RECEPTION["ChangeIdCell"]).String=""
     cell(7,"X6").String=""
 
 @action
 def start_change(*args):
     guard();ensure_saved();guard_selection()
-    if cell(7,RECEPTION["ChangeIdCell"]).Value:
+    if cell(7,RECEPTION["ChangeIdCell"]).String:
         clear_change();clear_draft();refresh_next();return
     if cell(0,"F7").Value>0 and cell(0,"H6").String!="看取り":
         raise ValueError("過去の面会の実績が未確定です。「本日の予定」で済または来訪なしを記録してから変更してください。")
-    rid=positive(cell(0,"B13").Value)
+    rid=visit_id(cell(0,"B13").String)
     old=next((r for r in raw_rows(3) if r[0]==rid and r[1]==cell(0,"L6").Value and r[9]=="予約済み" and r[3]>=date_serial(date.today())),None)
     if old is None:raise ValueError("変更する未来予約を選択してください。")
-    cell(7,RECEPTION["ChangeIdCell"]).Value=rid
+    cell(7,RECEPTION["ChangeIdCell"]).String=rid
     cell(7,"X6").String=f"変更前 {(EPOCH+timedelta(days=old[3])):%m/%d} {fmt_time(old[4])}～{fmt_time(old[5])} {old[7]} {int(old[8])}名"
     clear_draft()
     input_cell("B10").Value=old[3]

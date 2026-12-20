@@ -60,12 +60,12 @@ const pol=(await read('visit_policy')).map(r=>[r[0],r[1]===''?null:r[0]==='booki
 const demoPolicy=Object.fromEntries(pol.map(([k,v])=>[k,v]));
 const rel=demoPolicy.relationship_options.split('|');
 const visitorLimit=demoPolicy.max_visitors;
-const vv=(await read('visit_reservations')).map(r=>[+r[0],+r[1],r[2],serial(r[3]),time(r[4]),time(r[5]),r[6],r[7],+r[8],jp[r[9]],r[10]||null,r[11]||null]);
+const vv=(await read('visit_reservations')).map(r=>[r[0],+r[1],r[2],serial(r[3]),time(r[4]),time(r[5]),r[6],r[7],+r[8],jp[r[9]],r[10]||null,r[11]||null]);
 demoVisits=vv.length;
 db(people,'入居者管理',[12,25,30,30,18,20,12],['ID','氏名','氏名カタカナ','氏名ローマ字','所属','状態'],pp,limits.people,true);
 db(schedule,'日時管理',[10,16,14,14,14,18,15,12,34,13,13],['ID','日付','曜日','開始','終了','所属','ルール','定員','説明'],ss,limits.schedule,true);
 db(policy,'制約設定',[28,48,55,15],['設定キー','設定値','説明'],pol,limits.policy,true);
-db(visits,'予約管理（閲覧）',[12,12,25,16,12,12,20,20,12,18,16,25],['予約ID','入居者ID','氏名（予約時）','面会日','開始','終了','予約時所属','続柄','人数','状態','変更元ID','実績確認日時'],vv,limits.visits,false);
+db(visits,'予約管理（閲覧）',[23,12,25,16,12,12,20,20,12,18,23,25],['予約ID','入居者ID','氏名（予約時）','面会日','開始','終了','予約時所属','続柄','人数','状態','変更元ID','実績確認日時'],vv,limits.visits,false);
 cell(people,'A5','カタカナは全角で入力（例：ヤマダ タロウ）。読みが未確認の場合は空欄。');people.getRange('B8:F107').format.fill=amber;cell(schedule,'A5','open=営業時間 / slot=予約枠 / closed=除外。日付・曜日とも空欄なら毎日。');
 cell(policy,'A5','上限は日数・最終日の早い方。空欄は制約なし、日数0は本日のみ。');
 for(let i=0;i<pol.length;i++)if(pol[i][0]==='booking_end_date')policy.getRange('B'+(8+i)).setNumberFormat('yyyy-mm-dd');
@@ -77,6 +77,7 @@ schedule.getRange('C8:C207').dataValidation={rule:{type:'list',values:['MON','TU
 schedule.getRange('F8:F207').dataValidation={rule:{type:'list',values:['ALL',...affiliations]}};
 schedule.getRange('G8:G207').dataValidation={rule:{type:'list',values:['open','slot','closed']}};
 schedule.getRange('B8:B207').setNumberFormat('yyyy-mm-dd');schedule.getRange('D8:E207').setNumberFormat('[h]:mm');
+visits.getRange('A8:A3007').setNumberFormat('@');visits.getRange('K8:K3007').setNumberFormat('@');
 visits.getRange('D8:D3007').setNumberFormat('yyyy-mm-dd');visits.getRange('E8:F3007').setNumberFormat('[h]:mm');
 setup(ui,[15,19,16,17,15,22,15,17,16,15,15],59);heading(ui,'面会管理 v'+version);
 cell(ui,'A3','DB状態');cell(ui,'I3','月間カレンダー');ui.getRange('I3:K3').format.fill=light;cell(ui,'B3','DEMO');cell(ui,'D3','DEMO=架空データ、READY=CSV読込済');
@@ -205,8 +206,8 @@ const close=(a,b)=>'COUNTIFS('+S('J')+',1,'+S('G')+',"closed",'+S('D')+',"<"&'+b
 const slot=(a,b)=>'COUNTIFS('+S('J')+',1,'+S('G')+',"slot",'+S('F')+',$F$6,'+S('D')+','+a+','+S('E')+','+b+')';
 const capacity=(a,b)=>'SUMIFS('+S('H')+','+S('J')+',1,'+S('G')+',"slot",'+S('F')+',$F$6,'+S('D')+','+a+','+S('E')+','+b+')';
 const changeID="'受付'!$X$4";
-const futureEffective='($B$7-IF('+changeID+'>0,1,0))';
-const occupancy=(a,b)=>['予約済み','実施済み'].map(status=>'COUNTIFS('+V('D')+',$B$10,'+V('G')+',$F$6,'+V('E')+',"<"&'+b+','+V('F')+',">"&'+a+','+V('J')+',"'+status+'")').join('+')+'-IF('+changeID+'>0,COUNTIFS('+V('A')+','+changeID+','+V('D')+',$B$10,'+V('G')+',$F$6,'+V('E')+',"<"&'+b+','+V('F')+',">"&'+a+','+V('J')+',"予約済み"),0)';
+const futureEffective='($B$7-IF('+changeID+'<>"",1,0))';
+const occupancy=(a,b)=>['予約済み','実施済み'].map(status=>'COUNTIFS('+V('D')+',$B$10,'+V('G')+',$F$6,'+V('E')+',"<"&'+b+','+V('F')+',">"&'+a+','+V('J')+',"'+status+'")').join('+')+'-IF('+changeID+'<>"",COUNTIFS('+V('A')+','+changeID+','+V('D')+',$B$10,'+V('G')+',$F$6,'+V('E')+',"<"&'+b+','+V('F')+',">"&'+a+','+V('J')+',"予約済み"),0)';
 function decision(a,b){
  return '=IFERROR(IF(NOT('+valid+'),"対象者未選択",IF(OR($H$6="入院中",$H$6="退所済み",$H$6="死亡"),"対象者状態で不可",IF(NOT(AND(ISNUMBER($B$10),ISNUMBER('+a+'),ISNUMBER('+b+'),'+a+'>=0,'+b+'<=1,'+b+'>'+a+',$B$10+'+a+'>=NOW())),"日時入力確認",IF(OR($U$8<>1,$B$10>$U$6,$B$10<>INT($B$10)),"予約可能期間外",IF($H$6="看取り","可能（看取り）",IF($H$6<>"通常","状態不明",IF('+slot(a,b)+'<>1,"基本枠不一致",IF('+open(a,b)+'=0,"営業時間外",IF('+close(a,b)+'>0,"日時除外",IF($F$7>0,"過去未確定あり",IF('+futureEffective+'>='+max+',"未来予約あり",IF(AND($D$7<>"",$B$10<$H$7),"面会間隔不足",IF(('+occupancy(a,b)+')>='+capacity(a,b)+',"満枠","可能"))))))))))))),"設定・データ確認")';
 }
@@ -315,7 +316,7 @@ const show=a=>'=IF('+e(a)+'="","",'+e(a)+')';
 panel('C2:D2','未出力',{fill:light,align:'center'});
 panel('A2:B2','面会受付',{fill:'#FFFFFF',bold:true,size:18});
 out('E2:F2','="'+version+'  /  "&'+e('B3'));
-cell(guide,'X4',0);
+cell(guide,'X4',null);
 for(const [a,t] of [['A3','全員の月間予定'],['B3','入居者管理'],['C3','日時管理'],['D3','制約設定'],['E3','予約一覧'],['F3','DB再読込']])link(a,t);
 label('A4','氏名検索');
 field('B4:F4','山田');
@@ -325,12 +326,12 @@ label('A6','既存予約');
 out('B6:D6','=IF('+e('L6')+'="","",IF('+e('B7')+'=0,"今後の予約なし",TEXT('+e('G17')+',"m/d")&" "&TEXT('+e('H17')+',"hh:mm")&"～"&TEXT('+e('I17')+',"hh:mm")&IF('+e('B7')+'>1," 他 "&('+e('B7')+'-1)&" 件","")))');
 link('E6:F6','対象者の予定');
 label('A7','受付判定');
-out('B7:F7','=IF(V5=0,"",IF('+e('L7')+'="過去未確定あり","過去の面会の実績が未確定です。「本日の予定」で済または来訪なしを記録してください",IF($X$4>0,"予約変更中（元の予約は確定まで維持）",IF(V7=1,IF(V8=1,"新規予約受付可能（看取り）","新規予約受付可能"),IF('+e('L7')+'="未来予約あり","予約上限です。予約を選んで変更またはキャンセルできます",IF('+e('L7')+'="対象者状態で不可","新規予約不可："&'+e('H6')+','+e('L7')+'))))))');
+out('B7:F7','=IF(V5=0,"",IF('+e('L7')+'="過去未確定あり","過去の面会の実績が未確定です。「本日の予定」で済または来訪なしを記録してください",IF($X$4<>"","予約変更中（元の予約は確定まで維持）",IF(V7=1,IF(V8=1,"新規予約受付可能（看取り）","新規予約受付可能"),IF('+e('L7')+'="未来予約あり","予約上限です。予約を選んで変更またはキャンセルできます",IF('+e('L7')+'="対象者状態で不可","新規予約不可："&'+e('H6')+','+e('L7')+'))))))');
 guide.getRange('B7:F7').conditionalFormats.addCustom('=$V$7=1',{fill:'#D9F0DC',font:{bold:true,color:'#17602B'}});
 guide.getRange('B7:F7').conditionalFormats.addCustom('=AND($V$5=1,$V$7=0)',{fill:'#FCE9E7',font:{bold:true,color:'#A12820'}});
 band('A8:F8','既存予約の変更・キャンセル');
 label('A9','予約日時');field('B9:F9');
-out('B10:F10','=IF(X4>0,X6,"")');
+out('B10:F10','=IF(X4<>"",X6,"")');
 panel('B11:C11','');
 panel('D11:F11','');
 label('A12','面会実績');
@@ -343,7 +344,7 @@ out('B13:C13','=IF(X5,'+dateWithDay(earliest)+'&IF('+earliest+'='+deadline+'," �
 out('D13','=IF(AND(X5,'+earliest+'<>'+deadline+'),"～","")');
 guide.getRange('D13').format.horizontalAlignment='center';
 out('E13:F13','=IF(D13="","",'+e('U7')+')');
-band('A14:F14','予約');f(guide,'A14','=IF(X4>0,"変更後の内容","新規予約")');
+band('A14:F14','予約');f(guide,'A14','=IF(X4<>"","変更後の内容","新規予約")');
 for(const [r,t,v] of [[15,'希望日',serial('2026-12-20')],[16,'希望時間枠','10:30～11:00'],[17,'開始時刻（看取り）',time('10:30')],[18,'終了時刻（看取り）',time('11:00')],[20,'続柄',rel[0]],[21,'人数',2]]){
  label('A'+r,t);field('B'+r+':F'+r,v);
 }
@@ -356,7 +357,7 @@ const limitFormula=policyValue('max_visitors');
 const relationFormula=policyValue('relationship_options');
 f(guide,'A21','=IFERROR("人数（最大"&'+limitFormula+'&"名）","人数")');
 label('A22','予約判定');
-out('B22:F22','=IF(V9=0,"",IF(V10=1,IF(X4>0,"変更可能","登録可能"),IF(X7,"人数を1～"&'+limitFormula+'&"名で入力してください","続柄をリストから選んでください")))');
+out('B22:F22','=IF(V9=0,"",IF(V10=1,IF(X4<>"","変更可能","登録可能"),IF(X7,"人数を1～"&'+limitFormula+'&"名で入力してください","続柄をリストから選んでください")))');
 guide.getRange('B22:F22').conditionalFormats.addCustom('=$V$10=1',{fill:'#D9F0DC',font:{bold:true,color:'#17602B'}});
 panel('B23:C23','');panel('D23:F23','');
 band('A27:F27','希望日の時間枠と受付状況');

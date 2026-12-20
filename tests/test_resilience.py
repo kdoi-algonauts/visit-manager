@@ -42,8 +42,9 @@ class ResilienceTests(unittest.TestCase):
     def test_today_includes_overdue_not_future(self):
         d=a.date_serial(self.now.date())
         r=self.rows[3][0]
-        self.rows[3]=[r[:3]+(d-1,)+r[4:9]+("予約済み",), (999,)+r[1:3]+(d,)+r[4:9]+("実施済み",), (998,)+r[1:3]+(d+1,)+r[4:9]+("予約済み",)]
-        self.assertEqual([r[0] for r in a.daily_rows(self.rows,self.now)],[r[0],999])
+        ids=[a.next_visit_id([],d+x,r[4],"M") for x in (-1,0,1)]
+        self.rows[3]=[(ids[i],)+r[1:3]+(d+x,)+r[4:9]+(state,"","") for i,(x,state) in enumerate([(-1,"予約済み"),(0,"実施済み"),(1,"予約済み")])]
+        self.assertEqual([r[0] for r in a.daily_rows(self.rows,self.now)],ids[:2])
     def test_shared_lock_refuses_existing_and_releases_on_exception(self):
         with tempfile.TemporaryDirectory() as t,patch.object(a,"db_path",return_value=Path(t)/"x.csv"):
             p=Path(t)/".visit-write-lock";p.mkdir()
@@ -77,10 +78,10 @@ class ResilienceTests(unittest.TestCase):
                 a._backup_locked()
             self.assertTrue(zipfile.is_zipfile(root/"backup"/"面会予定_最新.xlsx"))
     def test_reschedule_is_single_commit_and_rolls_back_on_failure(self):
-        r=self.rows[3][2]; rid=r[0]; old=(rid,1,"山田太郎",50001,.5,.52,"従来","長男",2,"予約済み","","")
+        rid=a.next_visit_id([],50001,.5,"M"); old=(rid,1,"山田太郎",50001,.5,.52,"従来","長男",2,"予約済み","","")
         rows=[old]
-        values={"X4":rid,"L6":1,"B10":50002,"D10":.5,"F10":.52,"J10":2}
-        strings={"B11":"可能","H10":"長男","D6":"山田太郎","F6":"従来"}
+        values={"L6":1,"B10":50002,"D10":.5,"F10":.52,"J10":2}
+        strings={"X4":rid,"B11":"可能","H10":"長男","D6":"山田太郎","F6":"従来"}
         def cell(n,k):
             obj=Mock(Value=values.get(k,0),String=strings.get(k,""))
             obj.getDataArray.return_value=(("長男",),)
@@ -95,4 +96,5 @@ class ResilienceTests(unittest.TestCase):
                     saved=put.call_args.args[1]
                     self.assertEqual(len(saved),2);self.assertEqual(saved[0][9],"取消");self.assertEqual(saved[1][9],"予約済み")
                     self.assertEqual(saved[1][10],rid)
+                    self.assertEqual(saved[1][0],a.next_visit_id(rows,50002,.5,"M"))
                 w.assert_called_once_with(3)

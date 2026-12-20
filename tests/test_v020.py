@@ -26,6 +26,7 @@ class Version20(unittest.TestCase):
             path = src/"visit_reservations.csv"
             rows = read_csv(path, SCHEMA[VISITS])
             rows[0][3], rows[0][9] = "2019-12-31", "cancelled"
+            rows[0][0]="20191231"+rows[0][0][8:]
             with path.open("w", encoding="utf-8-sig", newline="") as f:
                 csv.writer(f).writerows([SCHEMA[VISITS], *rows])
             original[path.name] = path.read_bytes()
@@ -53,12 +54,12 @@ class Version20(unittest.TestCase):
                 self.assertFalse(dst.exists())
 
     def test_history_and_archive(self):
-        rows=[[str(i),'1','架空',f'2020-01-0{i}','10:00','10:30','従来','家族','2',state,parent,'']
+        rows=[[f'2020010{i}1000aaM','1','架空',f'2020-01-0{i}','10:00','10:30','従来','家族','2',state,parent,'']
               for i,(state,parent) in enumerate([('completed',''),('completed',''),('cancelled',''),
-                  ('booked','3'),('no_show',''),('cancelled','')],1)]
+                  ('booked','202001031000aaM'),('no_show',''),('cancelled','')],1)]
         active,old=partition(rows,date(2021,1,1))
-        self.assertEqual([r[0] for r in active],['2','3','4','6'])
-        self.assertEqual([r[0] for r in old['2020']],['1','5'])
+        self.assertEqual([r[0] for r in active],[rows[i-1][0] for i in (2,3,4)])
+        self.assertEqual([r[0] for r in old['2020']],[rows[i-1][0] for i in (1,5,6)])
 
     def test_totals(self):
         def visit(day,n,state):return (1,day,0,0,'','','',n,state)

@@ -105,7 +105,7 @@ def configure(d):
     today.getCellRangeByName("A7:K7").setDataArray((("予約ID","日付","開始","終了","氏名","所属","続柄","人数","状態","未","済"),))
     today.getCellRangeByName("A7:K7").CellBackColor=0x254A59
     today.getCellRangeByName("A7:K7").CharColor=0xFFFFFF
-    for j,w in enumerate((2200,3300,2200,2200,4000,2600,2600,1800,2800,1450,1450)):today.Columns.getByIndex(j).Width=w
+    for j,w in enumerate((3500,3300,2200,2200,4000,2600,2600,1800,2800,1450,1450)):today.Columns.getByIndex(j).Width=w
     for addr,fmt in (("B8:B3007","YYYY-MM-DD"),("C8:D3007","HH:MM")):
         locale=uno.createUnoStruct("com.sun.star.lang.Locale")
         key=d.NumberFormats.queryKey(fmt,locale,True)
@@ -172,7 +172,7 @@ def configure(d):
     button(7,"B11:C11","予約を変更","start_change")
     for fn,addr in QUICK_CHOICES.items():button(7,addr,"",fn)
     for index in (23,24):sh[7].Rows.getByIndex(index).IsVisible=False
-    sh[7].getCellRangeByName("X4").Value=0
+    sh[7].getCellRangeByName("X4").String=""
     sh[7].Columns.getByIndex(23).IsVisible=False
     sh[7].getCellRangeByName("A26:F26").merge(True)
     sh[7].getCellRangeByName("A26").Formula="""=IF(COUNTA('予約管理'.A8:A3007)>=2400;"予約DBが80%以上です。管理者へ連絡してください。";"")"""

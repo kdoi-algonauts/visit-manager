@@ -110,6 +110,7 @@ try {
     $today.Range("A7:K7").Interior.Color = 5851685
     $today.Range("A7:K7").Font.Color = 16777215
     $today.Range("A:K").ColumnWidth = 15
+    $today.Range("A:A").ColumnWidth = 23
     $today.Range("E:E").ColumnWidth = 25
     $today.Range("B8:B3007").NumberFormat = "yyyy-mm-dd"
     $today.Range("C8:D3007").NumberFormat = "hh:mm"
@@ -166,7 +167,7 @@ try {
     Add-Button $guide "A25:C25" "" "ChooseThird"
     Add-Button $guide "D25:F25" "" "ChooseFourth"
     $guide.Rows("24:25").Hidden = $true
-    $guide.Range("X4").Value2 = 0
+    $guide.Range("X4").ClearContents()
     $guide.Range("X:X").EntireColumn.Hidden = $true
     $guide.Range("A26:F26").Merge()
     $guide.Range("A26").Formula = '=IF(COUNTA(''予約管理''!A8:A3007)>=2400,"予約DBが80%以上です。管理者へ連絡してください。","")'

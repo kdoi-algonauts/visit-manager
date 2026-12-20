@@ -37,9 +37,14 @@ if ($initialize) {
             throw "db の $name がないか、列順が異なります。更新を中止しました。"
         }
     }
+    foreach ($reservation in (Import-Csv -LiteralPath (Join-Path $db 'visit_reservations.csv') -Encoding UTF8)) {
+        if ($reservation.id -cnotmatch '^\d{12}[a-z]{2}[A-Z]$' -or ($reservation.changed_from_id -and $reservation.changed_from_id -cnotmatch '^\d{12}[a-z]{2}[A-Z]$')) {
+            throw "旧形式の予約IDが含まれています。現行DBは変更せず更新を中止しました。管理者にご確認ください。"
+        }
+    }
     $keys = @(Import-Csv -LiteralPath (Join-Path $db 'visit_policy.csv') -Encoding UTF8 | ForEach-Object { $_.key })
     # affiliations is optional: without it the workbook uses 従来 and ユニット.
-    foreach ($item in (Import-Csv -LiteralPath (Join-Path $sample 'visit_policy.csv') -Encoding UTF8 | Where-Object { $_.key -cne 'affiliations' })) {
+    foreach ($item in (Import-Csv -LiteralPath (Join-Path $sample 'visit_policy.csv') -Encoding UTF8 | Where-Object { $_.key -cnotin @('affiliations','affiliation_codes') })) {
         if ($keys -cnotcontains $item.key) { throw "visit_policy.csv に $($item.key) がありません。管理者にご確認ください。" }
     }
 }
@@ -102,6 +107,15 @@ try {
                     $fields = $lines[$i].Split(',')
                     if ($fields[$column] -match '^\d{4}-\d{2}-\d{2}$') {
                         $fields[$column] = ([datetime]::ParseExact($fields[$column],'yyyy-MM-dd',[Globalization.CultureInfo]::InvariantCulture)).AddDays($shift).ToString('yyyy-MM-dd',[Globalization.CultureInfo]::InvariantCulture)
+                        if ($csv.Name -ceq 'visit_reservations.csv') {
+                            foreach ($idColumn in 0,10) {
+                                if ($fields[$idColumn]) {
+                                    $idText = $fields[$idColumn]
+                                    $newPrefix = ([datetime]::ParseExact($idText.Substring(0,8),'yyyyMMdd',[Globalization.CultureInfo]::InvariantCulture)).AddDays($shift).ToString('yyyyMMdd',[Globalization.CultureInfo]::InvariantCulture)
+                                    $fields[$idColumn] = $newPrefix + $idText.Substring(8)
+                                }
+                            }
+                        }
                         $lines[$i] = $fields -join ','
                     }
                 }

@@ -1,4 +1,5 @@
 ﻿Option Explicit
+Option Compare Binary
 #If VBA7 Then
 Private Declare PtrSafe Function MoveFileExW Lib "kernel32" (ByVal src As LongPtr, ByVal dst As LongPtr, ByVal flags As Long) As Long
 #Else
@@ -124,7 +125,7 @@ Private Function TimeCol(ByVal n As Long, ByVal c As Long) As Boolean
     TimeCol = (n = 3 And (c = 4 Or c = 5)) Or (n = 5 And (c = 5 Or c = 6))
 End Function
 Private Function IntCol(ByVal n As Long, ByVal c As Long) As Boolean
-    IntCol = (n <> 4 And c = 1) Or (n = 3 And c = 8) Or (n = 5 And (c = 2 Or c = 9 Or c = 11))
+    IntCol = ((n = 2 Or n = 3) And c = 1) Or (n = 3 And c = 8) Or (n = 5 And (c = 2 Or c = 9))
 End Function
 Private Function StatusText(ByVal s As String, ByVal toLabel As Boolean) As String
     Dim codes As Variant, labels As Variant, i As Long
@@ -158,6 +159,32 @@ Private Function SafeString(ByVal v As Variant) As String
     End If
     SafeString = s
 End Function
+Private Function VisitId(ByVal value As Variant) As String
+    If VarType(value) <> vbString Then Err.Raise 5, , "予約IDは文字列で入力してください。"
+    If Len(value) <> 15 Or Not (value Like "############[a-z][a-z][A-Z]") Then Err.Raise 5, , "予約ID形式不正"
+    VisitId = CStr(value)
+End Function
+Private Function VisitMinute(ByVal dayText As String, ByVal timeText As String) As String
+    VisitMinute = Replace(dayText, "-", "") & Replace(timeText, ":", "")
+End Function
+Private Function NextVisitId(ByVal dayValue As Variant, ByVal timeValue As Variant, ByVal affiliation As String) As String
+    Dim prefix As String, ident As String, values As Variant, i As Long, seq As Long, maximum As Long, codes As Object
+    Set codes = PolicyAffiliationCodes()
+    If Not codes.Exists(affiliation) Then Err.Raise 5, , "所属コードが設定されていません。"
+    prefix = VisitMinute(Encode(5, 4, dayValue), Encode(5, 5, timeValue))
+    maximum = -1
+    values = W(5).Range("A8:A" & LastRow(5)).Value2
+    For i = 1 To UBound(values, 1)
+        If Left$(CStr(values(i, 1)), 12) = prefix Then
+            ident = VisitId(values(i, 1))
+            seq = 26 * (Asc(Mid$(ident, 13, 1)) - 97) + Asc(Mid$(ident, 14, 1)) - 97
+            If seq > maximum Then maximum = seq
+        End If
+    Next
+    seq = maximum + 1
+    If seq >= 676 Then Err.Raise 5, , "同時刻の予約識別子が上限（zz）に達しました。"
+    NextVisitId = prefix & Chr$(97 + seq \ 26) & Chr$(97 + seq Mod 26) & codes(affiliation)
+End Function
 Private Function Decode(ByVal n As Long, ByVal c As Long, ByVal s As String) As Variant
     Dim x As Date, h As Long, m As Long
     If Len(s) = 0 Then Decode = Empty: Exit Function
@@ -171,6 +198,8 @@ Private Function Decode(ByVal n As Long, ByVal c As Long, ByVal s As String) As 
         h = CLng(Left$(s, 2)): m = CLng(Right$(s, 2))
         If h > 24 Or m > 59 Or (h = 24 And m > 0) Then Err.Raise 5, , "時刻が正しくありません。"
         Decode = (h * 60 + m) / 1440#
+    ElseIf n = 5 And (c = 1 Or c = 11) Then
+        Decode = VisitId(s)
     ElseIf IntCol(n, c) Then
         Decode = PositiveInt(s)
     ElseIf n = 4 And c = 2 And IsNumeric(s) Then
@@ -195,6 +224,8 @@ Private Function Encode(ByVal n As Long, ByVal c As Long, ByVal v As Variant) As
         mins = CLng(CDbl(v) * 1440#)
         If Abs(CDbl(v) * 1440# - mins) > 0.000001 Then Err.Raise 5, , "時刻は分単位で入力してください。"
         Encode = Format$(mins \ 60, "00") & ":" & Format$(mins Mod 60, "00")
+    ElseIf n = 5 And (c = 1 Or c = 11) Then
+        Encode = VisitId(v)
     ElseIf IntCol(n, c) Then
         Encode = CStr(PositiveInt(v))
     ElseIf StatusCol(n, c) Then
@@ -231,6 +262,8 @@ Private Sub ValidateRow(ByVal n As Long, ByVal a As Variant)
                 Call RelationshipChoices(CStr(a(2)))
             Case "affiliations"
                 Call AffiliationChoices(CStr(a(2)))
+            Case "affiliation_codes"
+                Call ParseAffiliationCodes(CStr(a(2)))
             Case "max_visitors"
                 If PositiveInt(a(2)) > 32767 Then Err.Raise 5, , "人数上限がリストの表示可能件数を超えています。"
             Case "booking_horizon_days"
@@ -251,14 +284,17 @@ Private Sub ValidateRow(ByVal n As Long, ByVal a As Variant)
     ElseIf n = 5 Then
         If a(2) = "" Or a(3) = "" Or a(4) = "" Or a(5) = "" Or a(6) = "" Or a(5) >= a(6) Or a(9) = "" Then Err.Raise 5, , "予約データに不足があります。"
         If Application.CountIf(W(2).Range("A8:A507"), CDbl(a(2))) <> 1 Then Err.Raise 5, , "予約の入居者IDが入居者管理にありません。"
+        If Left$(a(1), 12) <> VisitMinute(a(4), a(5)) Then Err.Raise 5, , "予約IDの日時不一致"
+        If a(11) = a(1) Then Err.Raise 5, , "変更元IDが自身を参照しています"
         If Len(Trim$(a(7))) = 0 Then Err.Raise 5, , "予約時の所属が空欄です。"
         If Len(Trim$(a(8))) = 0 Then Err.Raise 5, , "続柄を入力してください。"
         If InStr("|booked|completed|cancelled|no_show|", "|" & a(10) & "|") = 0 Then Err.Raise 5, , "予約の状態が正しくありません。"
     End If
 End Sub
 Private Function Canonical(ByVal n As Long) As String
-    Dim x As Variant, a() As String, ids As Object, r As Long, c As Long, s As String, k As Variant
+    Dim x As Variant, a() As String, ids As Object, sequences As Object, codeMap As Object, r As Long, c As Long, s As String, k As Variant
     Set ids = CreateObject("Scripting.Dictionary")
+    Set sequences = CreateObject("Scripting.Dictionary")
     x = W(n).Range(W(n).Cells(8, 1), W(n).Cells(LastRow(n), NCols(n))).Value2
     ReDim a(1 To NCols(n))
     s = Header(n) & vbCrLf
@@ -275,6 +311,10 @@ Private Function Canonical(ByVal n As Long) As String
             If a(1) = "" Or ids.Exists(a(1)) Then Err.Raise 5, , "IDまたはキーが空欄か重複しています。"
             ids.Add a(1), True
             ValidateRow n, a
+            If n = 5 Then
+                If sequences.Exists(Left$(a(1), 14)) Then Err.Raise 5, , "同時刻の予約識別子重複"
+                sequences.Add Left$(a(1), 14), True
+            End If
             For c = 1 To NCols(n)
                 If c > 1 Then s = s & ","
                 s = s & QuoteCsv(a(c))
@@ -282,7 +322,8 @@ Private Function Canonical(ByVal n As Long) As String
             s = s & vbCrLf
         End If
     Next
-    If n = 4 And ids.Count - IIf(ids.Exists("affiliations"), 1, 0) <> 7 Then Err.Raise 5, , "visit_policy.csv の設定は7件必要です。sample_data の設定キーと照合してください。"
+    If n = 4 And ids.Count - IIf(ids.Exists("affiliations"), 1, 0) - IIf(ids.Exists("affiliation_codes"), 1, 0) <> 7 Then Err.Raise 5, , "visit_policy.csv の設定は7件必要です。sample_data の設定キーと照合してください。"
+    If n = 4 Then Set codeMap = PolicyAffiliationCodes()
     Canonical = s
 End Function
 Private Function ChoiceList(ByVal raw As String, ByVal label As String) As Variant
@@ -318,6 +359,33 @@ Private Function Affiliations() As Variant
     Else
         Affiliations = AffiliationChoices(CStr(W(4).Cells(CLng(hit) + 7, 2).Value2))
     End If
+End Function
+Private Function ParseAffiliationCodes(ByVal raw As String) As Object
+    Dim result As Object, used As Object, item As Variant, i As Long, label As String, code As String
+    Set result = CreateObject("Scripting.Dictionary")
+    Set used = CreateObject("Scripting.Dictionary")
+    For Each item In ChoiceList(raw, "所属コード")
+        i = InStrRev(item, ":")
+        If i < 2 Then Err.Raise 5, , "所属コードは 所属名:大文字1字 の形式にしてください。"
+        label = Left$(item, i - 1): code = Mid$(item, i + 1)
+        If label <> Trim$(label) Or Left$(label, 1) = "　" Or Right$(label, 1) = "　" Or Not (code Like "[A-Z]") Then Err.Raise 5, , "所属コード形式不正"
+        If result.Exists(label) Or used.Exists(code) Then Err.Raise 5, , "所属コードが重複しています。"
+        result.Add label, code: used.Add code, True
+    Next
+    Set ParseAffiliationCodes = result
+End Function
+Private Function PolicyAffiliationCodes() As Object
+    Dim hit As Variant, result As Object, item As Variant
+    hit = Application.Match("affiliation_codes", W(4).Range("A8:A20"), 0)
+    If IsError(hit) Then
+        Set result = ParseAffiliationCodes("従来:M|ユニット:U")
+    Else
+        Set result = ParseAffiliationCodes(CStr(W(4).Cells(CLng(hit) + 7, 2).Value2))
+    End If
+    For Each item In Affiliations()
+        If Not result.Exists(item) Then Err.Raise 5, , "すべての所属に affiliation_codes を設定してください。"
+    Next
+    Set PolicyAffiliationCodes = result
 End Function
 Private Function IsAffiliation(ByVal value As String) As Boolean
     Dim item As Variant
@@ -603,7 +671,7 @@ Public Sub RegisterVisit()
     Application.CalculateFull
     GuardSelection
     If W(8).Range("V10").Value2 <> 1 Then Exit Sub
-    Dim result As String, r As Long, n As Long, why As String, changeId As Long, oldRow As Long, hit As Variant
+    Dim result As String, r As Long, n As Long, why As String, changeId As String, oldRow As Long, hit As Variant
     result = W(1).Range("B11").Value2
     If result <> "可能" And result <> "可能（看取り）" Then Err.Raise 5, , "予約できません: " & result
     n = PositiveInt(W(1).Range("J10").Value2)
@@ -613,8 +681,8 @@ Public Sub RegisterVisit()
     relation = CStr(W(1).Range("H10").Value2)
     If relation = "" Or InStr(relation, "|") > 0 Or InStr(1, "|" & PolicySetting("relationship_options") & "|", "|" & relation & "|", vbBinaryCompare) = 0 Then Err.Raise 5, , "現在の選択肢から続柄を選んでください。"
     If MsgBox(W(8).Range("X6").Value2 & vbCrLf & W(1).Range("D6").Value2 & " " & Format(W(1).Range("B10"), "yyyy/mm/dd") & " " & Format(W(1).Range("D10"), "hh:mm") & "～" & Format(W(1).Range("F10"), "hh:mm") & " " & W(1).Range("H10") & " " & n & "名を確定しますか？", vbYesNo + vbQuestion + vbDefaultButton2) <> vbYes Then Exit Sub
-    changeId = Val(W(8).Range(ChangeIdCell).Value2)
-    If changeId > 0 Then
+    changeId = CStr(W(8).Range(ChangeIdCell).Value2)
+    If Len(changeId) > 0 Then
         hit = Application.Match(changeId, W(5).Range("A8:A" & LastRow(5)), 0)
         If IsError(hit) Then Err.Raise 5, , "変更元予約不明"
         Dim candidateRow As Long
@@ -624,7 +692,7 @@ Public Sub RegisterVisit()
         W(5).Cells(oldRow, 10).Value2 = "取消"
     End If
     r = NewRow(5)
-    W(5).Cells(r, 1).Value2 = NextId(5)
+    W(5).Cells(r, 1).Value2 = NextVisitId(W(1).Range("B10").Value2, W(1).Range("D10").Value2, W(1).Range("F6").Value2)
     W(5).Cells(r, 2).Value2 = W(1).Range("L6").Value2
     W(5).Cells(r, 3).Value2 = W(1).Range("D6").Value2
     W(5).Cells(r, 4).Value2 = W(1).Range("B10").Value2
@@ -634,7 +702,7 @@ Public Sub RegisterVisit()
     W(5).Cells(r, 8).Value2 = W(1).Range("H10").Value2
     W(5).Cells(r, 9).Value2 = n
     W(5).Cells(r, 10).Value2 = "予約済み"
-    If changeId > 0 Then W(5).Cells(r, 11).Value2 = changeId
+    If Len(changeId) > 0 Then W(5).Cells(r, 11).Value2 = changeId
     SaveDb 5
     oldRow = 0
     r = 0
@@ -644,7 +712,7 @@ Public Sub RegisterVisit()
     ClearDraft
     RefreshNext
     autoBusy = False
-    MsgBox IIf(changeId > 0, "予約変更完了", "予約登録完了"), vbInformation
+    MsgBox IIf(Len(changeId) > 0, "予約変更完了", "予約登録完了"), vbInformation
     Exit Sub
 Failed:
     why = Err.Description
@@ -657,7 +725,7 @@ Failed:
         MsgBox why, vbExclamation
     End If
 End Sub
-Private Function ChangeVisitStatus(ByVal rid As Long, ByVal target As String, ByVal expectedResident As Long, ByVal correction As Boolean) As Boolean
+Private Function ChangeVisitStatus(ByVal rid As String, ByVal target As String, ByVal expectedResident As Long, ByVal correction As Boolean) As Boolean
     Dim hit As Variant, r As Long, prev As String, why As String, changed As Boolean
     On Error GoTo Failed
     hit = Application.Match(rid, W(5).Range("A8:A" & LastRow(5)), 0)
@@ -699,8 +767,8 @@ Public Sub CancelVisit()
     GuardWrite: CheckSaved
     Application.CalculateFull
     GuardSelection
-    If Val(W(8).Range(ChangeIdCell).Value2) > 0 Then Err.Raise 5, , "先に「変更をやめる」を押してください。"
-    If Not ChangeVisitStatus(PositiveInt(W(1).Range("B13").Value2), "取消", PositiveInt(W(1).Range("L6").Value2), False) Then Exit Sub
+    If Len(CStr(W(8).Range(ChangeIdCell).Value2)) > 0 Then Err.Raise 5, , "先に「変更をやめる」を押してください。"
+    If Not ChangeVisitStatus(VisitId(W(1).Range("B13").Value2), "取消", PositiveInt(W(1).Range("L6").Value2), False) Then Exit Sub
     autoBusy = True
     ClearChange
     W(8).Range("B9:F9").ClearContents
@@ -1011,7 +1079,7 @@ Private Sub RefreshUI()
     End If
     sh.Rows("6:7").Hidden = (sh.Range("V5").Value2 <> 1)
     Dim editing As Boolean
-    editing = Val(sh.Range(ChangeIdCell).Value2) > 0
+    editing = Len(CStr(sh.Range(ChangeIdCell).Value2)) > 0
     sh.Rows("8:11").Hidden = (sh.Range("V6").Value2 <> 1)
     sh.Rows(10).Hidden = Not editing
     If editing Then
@@ -1064,7 +1132,7 @@ Private Sub PositionButton(ByVal name As String, ByVal addr As String, ByVal sho
     Dim btn As Shape, rng As Range
     Set btn = W(8).Shapes(name)
     Set rng = W(8).Range(addr)
-    If name = "RegisterVisit" Then W(8).Buttons(name).Caption = IIf(Val(W(8).Range(ChangeIdCell).Value2) > 0, "変更を確定", "予約を確定")
+    If name = "RegisterVisit" Then W(8).Buttons(name).Caption = IIf(Len(CStr(W(8).Range(ChangeIdCell).Value2)) > 0, "変更を確定", "予約を確定")
     btn.Placement = xlFreeFloating
     btn.Visible = IIf(shown, msoTrue, msoFalse)
     If shown Then
@@ -1082,7 +1150,7 @@ Public Sub HomeChanged()
     Else
         If Not EnforceMinimumDate(True) Then
             If W(8).Range(VisitDateCell).Value2 <> W(8).Range("V12").Value2 Then
-                If Val(W(8).Range(ChangeIdCell).Value2) > 0 Then
+                If Len(CStr(W(8).Range(ChangeIdCell).Value2)) > 0 Then
                     W(8).Range("B16:F18").ClearContents
                 Else
                     ClearDraft
@@ -1315,7 +1383,7 @@ Public Sub BackupNow()
     vr = 4
     For Each a In visits
         If a(10) = "booked" Or (a(10) = "completed" And CDate(Decode(5, 4, CStr(a(4)))) >= Date And CDate(Decode(5, 4, CStr(a(4)))) < finish) Then
-            v.Cells(vr, 1) = CLng(a(1)): v.Cells(vr, 2) = CDbl(CDate(Decode(5, 4, CStr(a(4)))))
+            v.Cells(vr, 1) = a(1): v.Cells(vr, 2) = CDbl(CDate(Decode(5, 4, CStr(a(4)))))
             v.Cells(vr, 3) = Decode(5, 5, CStr(a(5))): v.Cells(vr, 4) = Decode(5, 6, CStr(a(6)))
             v.Cells(vr, 5) = names(a(2)): v.Cells(vr, 6) = a(7): v.Cells(vr, 7) = a(8)
             v.Cells(vr, 8) = CLng(a(9)): v.Cells(vr, 9) = StatusText(CStr(a(10)), True)
@@ -1323,7 +1391,7 @@ Public Sub BackupNow()
             vr = vr + 1
         End If
     Next
-    If vr > 4 Then v.Range("A3:I" & (vr - 1)).Sort Key1:=v.Range("B4"), Order1:=xlAscending, Key2:=v.Range("C4"), Order2:=xlAscending, Header:=xlYes
+    If vr > 4 Then v.Range("A3:I" & (vr - 1)).Sort Key1:=v.Range("A4"), Order1:=xlAscending, Header:=xlYes
     v.Columns("B").NumberFormat = "yyyy-mm-dd": v.Columns("C:D").NumberFormat = "[h]:mm"
     v.Columns("A:I").AutoFit: v.Columns("E").ColumnWidth = 25
     p.Cells(1, 1) = "入居者一覧"
@@ -1411,7 +1479,7 @@ Public Sub ShowToday()
             End If
         End If
     Next
-    If dest > 8 Then sh.Range("A7:K" & (dest - 1)).Sort Key1:=sh.Range("B8"), Order1:=xlAscending, Key2:=sh.Range("C8"), Order2:=xlAscending, Header:=xlYes
+    If dest > 8 Then sh.Range("A7:K" & (dest - 1)).Sort Key1:=sh.Range("A8"), Order1:=xlAscending, Header:=xlYes
     For r = 8 To dest - 1
         state = sh.Cells(r, 9).Value2
         If state = "実績未確定" Then sh.Range(sh.Cells(r, 2), sh.Cells(r, 9)).Font.Color = RGB(176, 90, 19)
@@ -1425,7 +1493,7 @@ Failed:
     MsgBox Err.Description, vbExclamation
 End Sub
 Private Sub DirectStatus(ByVal target As String, Optional ByVal row As Long = 0)
-    Dim rid As Long
+    Dim rid As String
     On Error GoTo Failed
     GuardWrite: CheckSaved
     If ActiveSheet.Name <> W(9).Name Then Err.Raise 5, , "本日の予定を開いてください。"
@@ -1434,7 +1502,7 @@ Private Sub DirectStatus(ByVal target As String, Optional ByVal row As Long = 0)
         row = ActiveCell.Row
     End If
     If row < 8 Or row > 3007 Then Err.Raise 5, , "予約行を選択してください。"
-    rid = PositiveInt(W(9).Cells(row, 1).Value2)
+    rid = VisitId(W(9).Cells(row, 1).Value2)
     If ChangeVisitStatus(rid, target, 0, True) Then
         If todayTouched Is Nothing Then Set todayTouched = CreateObject("Scripting.Dictionary")
         todayTouched(CStr(rid)) = True
@@ -1555,18 +1623,18 @@ Failed:
     MsgBox Err.Description, vbExclamation
 End Sub
 Private Sub ClearChange()
-    W(8).Range(ChangeIdCell).Value2 = 0
+    W(8).Range(ChangeIdCell).Value2 = ""
     W(8).Range("X6").Value2 = ""
 End Sub
 Public Sub StartChange()
-    Dim rid As Long, hit As Variant, r As Long
+    Dim rid As String, hit As Variant, r As Long
     On Error GoTo Failed
     GuardWrite: CheckSaved: GuardSelection
-    If Val(W(8).Range(ChangeIdCell).Value2) > 0 Then
+    If Len(CStr(W(8).Range(ChangeIdCell).Value2)) > 0 Then
         ClearChange: ClearDraft: RefreshNext: Exit Sub
     End If
     If Val(W(1).Range("F7").Value2) > 0 And W(1).Range("H6").Value2 <> "看取り" Then Err.Raise 5, , "過去の面会の実績が未確定です。「本日の予定」で済または来訪なしを記録してから変更してください。"
-    rid = PositiveInt(W(1).Range("B13").Value2)
+    rid = VisitId(W(1).Range("B13").Value2)
     hit = Application.Match(rid, W(5).Range("A8:A" & LastRow(5)), 0)
     If IsError(hit) Then Err.Raise 5, , "予約を選択してください。"
     r = CLng(hit) + 7
