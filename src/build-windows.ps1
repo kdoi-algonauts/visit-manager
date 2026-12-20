@@ -15,7 +15,7 @@ try {
     $module = $project.VBComponents.Add(1)
     $module.Name = 'Database'
     $module.CodeModule.AddFromString([IO.File]::ReadAllText((Join-Path $PSScriptRoot 'vba\Database.bas'), [Text.Encoding]::UTF8))
-    $project.VBComponents.Item($book.CodeName).CodeModule.AddFromString("Private Sub Workbook_Open()`r`n    ShowGuide`r`n    LoadAll`r`n    ShowGuide`r`nEnd Sub`r`nPrivate Sub Workbook_BeforeClose(Cancel As Boolean)`r`n    BackupNow`r`n    CancelScheduledBackup`r`nEnd Sub`r`nPrivate Sub Workbook_SheetSelectionChange(ByVal Sh As Object, ByVal Target As Range)`r`n    If Sh.Name = `"月間カレンダー`" Then CalendarSelection Target`r`nEnd Sub`r`nPrivate Sub Workbook_SheetActivate(ByVal Sh As Object)`r`n    If Sh.Name = `"月間カレンダー`" Then RefreshCalendarNotes`r`nEnd Sub`r`nPrivate Sub Workbook_SheetBeforeDoubleClick(ByVal Sh As Object, ByVal Target As Range, Cancel As Boolean)`r`n    If Sh.Name = `"本日の予定`" And Target.CountLarge = 1 And Target.Row >= 8 And (Target.Column = 10 Or Target.Column = 11) Then`r`n        Cancel = True`r`n        TodayChoose Target.Row, Target.Column`r`n    End If`r`nEnd Sub`r`nPrivate Sub Workbook_SheetChange(ByVal Sh As Object, ByVal Target As Range)`r`n    If Sh.Name = `"受付`" Then`r`n        If Not Intersect(Target, Sh.Range(`"B4:F23`")) Is Nothing Then HomeChanged`r`n    ElseIf Sh.Name = `"月間カレンダー`" Then`r`n        If Not Intersect(Target, Sh.Range(`"B3`")) Is Nothing Then CalendarChanged`r`n    End If`r`nEnd Sub")
+    $project.VBComponents.Item($book.CodeName).CodeModule.AddFromString("Private Sub Workbook_Open()`r`n    ShowGuide`r`n    LoadAll`r`n    ShowGuide`r`nEnd Sub`r`nPrivate Sub Workbook_BeforeClose(Cancel As Boolean)`r`n    BackupNow`r`n    CancelScheduledBackup`r`nEnd Sub`r`nPrivate Sub Workbook_SheetSelectionChange(ByVal Sh As Object, ByVal Target As Range)`r`n    If Sh.Name = `"月間カレンダー`" Then CalendarSelection Target`r`nEnd Sub`r`nPrivate Sub Workbook_SheetActivate(ByVal Sh As Object)`r`n    If Sh.Name = `"月間カレンダー`" Then RefreshCalendarNotes`r`n    If Sh.Name = `"本日の予定`" Then TodayActivated`r`nEnd Sub`r`nPrivate Sub Workbook_SheetBeforeDoubleClick(ByVal Sh As Object, ByVal Target As Range, Cancel As Boolean)`r`n    If Sh.Name = `"本日の予定`" And Target.CountLarge = 1 And Target.Row >= 8 And (Target.Column = 10 Or Target.Column = 11) Then`r`n        Cancel = True`r`n        TodayChoose Target.Row, Target.Column`r`n    End If`r`nEnd Sub`r`nPrivate Sub Workbook_SheetChange(ByVal Sh As Object, ByVal Target As Range)`r`n    If Sh.Name = `"受付`" Then`r`n        If Not Intersect(Target, Sh.Range(`"B4:F23`")) Is Nothing Then HomeChanged`r`n    ElseIf Sh.Name = `"月間カレンダー`" Then`r`n        If Not Intersect(Target, Sh.Range(`"B3`")) Is Nothing Then CalendarChanged`r`n    End If`r`nEnd Sub")
     $homeSheet = $book.Worksheets.Item('氏名検索')
     $people = $book.Worksheets.Item('入居者管理')
     $schedule = $book.Worksheets.Item('日時管理')
@@ -47,6 +47,8 @@ try {
     }
     $people.Range('H8:H507').FillDown()
     $schedule.Range('J8:K207').FillDown()
+    $schedule.Range('O8:Q207').FillDown()
+    $homeSheet.Range('AA8:AF1447').FillDown()
     $reservations.Range('M8:U3007').FillDown()
     $month.Range('A8:J3007').FillDown()
     $people.Range('A8:G507').ClearContents()
@@ -64,12 +66,12 @@ try {
     $guide.Range('A1:F228').VerticalAlignment = -4108
     $guide.Range('A29:F228').WrapText = $true
     $guide.Range('A3:F3,E6:F6').ClearContents()
-    function Add-Button($sheet, $address, $caption, $action) {
+    function Add-Button($sheet, $address, $caption, $action, $name = $action) {
         $range = $sheet.Range($address)
         $gap = if ($sheet.Name -eq '受付') { 2 } else { 1 }
         $btn = $sheet.Buttons().Add($range.Left + $gap, $range.Top + $gap, $range.Width - 2*$gap, $range.Height - 2*$gap)
         if ($sheet.Name -eq '受付') { $btn.Font.Size = 10 }
-        $btn.Caption = $caption; $btn.OnAction = $action; $btn.Name = $action
+        $btn.Caption = $caption; $btn.OnAction = $action; $btn.Name = $name
         $btn.Placement = 1
         if ($sheet.Name -eq '受付' -and $range.Row -ge 6) {
             # Avoid collapsing controls when hiding their rows.
@@ -103,6 +105,14 @@ try {
         @('B23:F23','予約を確定','RegisterVisit'), @('D11:F11','予約をキャンセル','CancelVisit'))) {
         Add-Button $guide $entry[0] $entry[1] $entry[2]
     }
+    foreach($item in @(@('slot',29,24),@('relation',99,12),@('visitors',105,12))) {
+        for($i=0;$i -lt $item[2];$i++) {
+            $r = $item[1] + [int][Math]::Floor($i/3)
+            $c = [int]($i%3)*2
+            $addr = ([string][char](65+$c)) + $r + ':' + ([string][char](66+$c)) + $r
+            Add-Button $guide $addr '' 'ChooseReception' ('choice_'+$item[0]+'_'+$i)
+        }
+    }
     $today.Range("A2").Value2 = "本日の予定・過去未確定"
     $today.Range("A5").Value2 = "未・済をダブルクリック。行を選んで上のボタンでも操作できます。"
     $headers = @("予約ID","日付","開始","終了","氏名","所属","続柄","人数","状態","未","済")
@@ -123,7 +133,7 @@ try {
     $guide.Range("C1:D1").Merge()
     $guide.Range("C1").Formula = '=IF(''氏名検索''!$B$3<>"READY","DB未読込・登録不可",IF(COUNTIFS(''予約管理''!$D$8:$D$3007,"<"&TODAY(),''予約管理''!$J$8:$J$3007,"予約済み")>0,"過去未確定あり",""))'
     $people.Range('H:H').EntireColumn.Hidden = $true
-    $guide.Range('G:W').EntireColumn.Hidden = $true
+    $guide.Range('G:AA').EntireColumn.Hidden = $true
     $reservations.Range('M:U').EntireColumn.Hidden = $true
     $cal.Range('H:U').EntireColumn.Hidden = $true
     $month.Range('I:J').EntireColumn.Hidden = $true
@@ -153,7 +163,7 @@ try {
     $schedule.Range('B8:I207').Locked = $false
     $policy.Range('B8:C20').Locked = $false
     $homeSheet.Range('L:U').EntireColumn.Hidden = $true
-    $schedule.Range('L:N').EntireColumn.Hidden = $true
+    $schedule.Range('L:Q').EntireColumn.Hidden = $true
     $policy.Range('E:G').EntireColumn.Hidden = $true
     foreach($entry in @(@($guide,'B4'),@($guide,'B15'),@($guide,'B17'),@($guide,'B18'),@($schedule,'B8:B207'),@($schedule,'D8:E207'),@($schedule,'H8:H207'))) {
         $entry[0].Range($entry[1]).Validation.ShowError = $false

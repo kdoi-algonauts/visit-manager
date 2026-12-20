@@ -4,7 +4,7 @@ import json, os, re, shutil, subprocess, tempfile, time, zipfile
 from pathlib import Path
 from xml.etree import ElementTree as ET
 import uno
-from lo_adapter import SHEET_NAMES, QUICK_CHOICES, place_reception_button
+from lo_adapter import SHEET_NAMES, QUICK_CHOICES, CHOICE_LAYOUT, choice_address, place_reception_button
 ROOT=Path(__file__).resolve().parent.parent
 OUT=ROOT/"面会管理.ods"
 def prop(k,v):
@@ -61,7 +61,7 @@ def configure(d):
             count+=len(data);runs+=1
     report(f"Set {count} formulas in {runs} batches",t)
     t=time.monotonic()
-    for i,span in [(1,"H8:H507"),(2,"J8:K207"),(4,"M8:U3007"),(6,"A8:J3007")]:
+    for i,span in [(1,"H8:H507"),(2,"J8:K207"),(2,"O8:Q207"),(0,"AA8:AF1447"),(4,"M8:U3007"),(6,"A8:J3007")]:
         sh[i].getCellRangeByName(span).fillAuto(uno.Enum("com.sun.star.sheet.FillDirection","TO_BOTTOM"),1)
     for i,span in [(1,"A8:G507"),(2,"A8:I207"),(3,"A8:C20"),(4,"A8:L3007")]:
         sh[i].getCellRangeByName(span).clearContents(23)
@@ -76,13 +76,13 @@ def configure(d):
     grid.Rows.Height=1129
     grid.VertJustify=uno.Enum("com.sun.star.table.CellVertJustify","CENTER")
     for span in ("A3:F3","E6:F6"):sh[7].getCellRangeByName(span).clearContents(23)
-    def button(i,a,label,fn):
+    def button(i,a,label,fn,name=None):
         s=sh[i];page=s.DrawPage;forms=page.Forms
         if not forms.hasByName("VisitControls"):
             forms.insertByName("VisitControls",d.createInstance("com.sun.star.form.component.Form"))
         form=forms.getByName("VisitControls")
         model=d.createInstance("com.sun.star.form.component.CommandButton")
-        model.Name=fn;model.Label=label
+        model.Name=name or fn;model.Label=label
         n=form.Count;form.insertByIndex(n,model)
         shape=d.createInstance("com.sun.star.drawing.ControlShape");shape.Control=model
         rng=s.getCellRangeByName(a)
@@ -171,9 +171,16 @@ def configure(d):
     button(7,"E1:F1","バックアップ出力","manual_backup")
     button(7,"B11:C11","予約を変更","start_change")
     for fn,addr in QUICK_CHOICES.items():button(7,addr,"",fn)
+    for kind,(_,count,_,_) in CHOICE_LAYOUT.items():
+        for i in range(count):button(7,choice_address(kind,i),"","choose_reception",f"choice_{kind}_{i}")
     for index in (23,24):sh[7].Rows.getByIndex(index).IsVisible=False
     sh[7].getCellRangeByName("X4").String=""
     sh[7].Columns.getByIndex(23).IsVisible=False
+
+    for c in range(24,27):sh[7].Columns.getByIndex(c).IsVisible=False
+    sh[2].Columns.getByIndex(14).IsVisible=False
+    sh[2].Columns.getByIndex(15).IsVisible=False
+    sh[2].Columns.getByIndex(16).IsVisible=False
     sh[7].getCellRangeByName("A26:F26").merge(True)
     sh[7].getCellRangeByName("A26").Formula="""=IF(COUNTA('予約管理'.A8:A3007)>=2400;"予約DBが80%以上です。管理者へ連絡してください。";"")"""
     try:
@@ -190,8 +197,10 @@ def configure(d):
         if events.hasByName("OnFocus"):
             uno.invoke(events,"replaceByName",("OnFocus",uno.Any("[]com.sun.star.beans.PropertyValue",(prop("EventType","Script"),prop("Script",uri("refresh_calendar_notes"))))))
     except Exception as exc:print("Warning: calendar focus refresh unavailable:",exc)
+    events=today.getEvents()
+    if not events.hasByName("OnFocus"):raise RuntimeError("本日の予定のシート切替イベントが設定できません。")
+    uno.invoke(events,"replaceByName",("OnFocus",uno.Any("[]com.sun.star.beans.PropertyValue",(prop("EventType","Script"),prop("Script",uri("today_focus"))))))
     try:
-        events=today.getEvents()
         if not events.hasByName("OnDoubleClick"):raise RuntimeError("OnDoubleClick unavailable")
         uno.invoke(events,"replaceByName",("OnDoubleClick",uno.Any("[]com.sun.star.beans.PropertyValue",(prop("EventType","Script"),prop("Script",uri("today_double_click"))))))
     except Exception as exc:print("Warning: daily double-click unavailable; use buttons:",exc)

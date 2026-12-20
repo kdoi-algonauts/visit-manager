@@ -245,11 +245,13 @@ Private Sub ValidateRow(ByVal n As Long, ByVal a As Variant)
         If a(3) <> "" And InStr("|MON|TUE|WED|THU|FRI|SAT|SUN|", "|" & a(3) & "|") = 0 Then Err.Raise 5, , "曜日は MON～SUN で入力してください。"
         If a(4) = "" Or a(5) = "" Or a(4) >= a(5) Then Err.Raise 5, , "開始・終了時刻を確認してください（終了は開始より後）。"
         If a(6) <> "ALL" And Not IsAffiliation(a(6)) Then Err.Raise 5, , "日時管理の所属「" & a(6) & "」が制約設定の所属（affiliations）にありません。"
-        If InStr("|open|slot|closed|", "|" & a(7) & "|") = 0 Then Err.Raise 5, , "区分は open / slot / closed から選んでください。"
+        If InStr("|open|slot|closed|capacity|", "|" & a(7) & "|") = 0 Then Err.Raise 5, , "区分は open / slot / closed / capacity から選んでください。"
         If a(7) = "slot" Then
             If a(6) = "ALL" Or a(8) = "" Then Err.Raise 5, , "slot には所属（ALL以外）と組数を入力してください。"
+        ElseIf a(7) = "capacity" Then
+            If a(6) <> "ALL" Or a(8) = "" Then Err.Raise 5, , "capacity には ALL と組数を入力してください。"
         ElseIf a(8) <> "" Then
-            Err.Raise 5, , "組数は slot の行だけに入力します。"
+            Err.Raise 5, , "組数は slot / capacity の行だけに入力します。"
         End If
     ElseIf n = 4 Then
         Select Case a(1)
@@ -276,6 +278,12 @@ Private Sub ValidateRow(ByVal n As Long, ByVal a As Variant)
                     Dim parsedDate As Variant
                     parsedDate = Decode(5, 4, a(2))
                 End If
+            Case "end_of_life_ignore_capacity"
+                If a(2) <> "true" And a(2) <> "false" Then Err.Raise 5, , "定員免除は true / false"
+            Case "max_choice_buttons"
+                If PositiveInt(a(2)) > 12 Then Err.Raise 5, , "選択ボタン数は1～12"
+            Case "max_time_slot_buttons"
+                If PositiveInt(a(2)) > 24 Then Err.Raise 5, , "時間枠ボタン数は1～24"
             Case "gap_mode"
                 If a(2) <> "clear_days" And a(2) <> "date_difference" Then Err.Raise 5, , "間隔の数え方は clear_days か date_difference です。"
             Case Else
@@ -293,6 +301,8 @@ Private Sub ValidateRow(ByVal n As Long, ByVal a As Variant)
 End Sub
 Private Function Canonical(ByVal n As Long) As String
     Dim x As Variant, a() As String, ids As Object, sequences As Object, codeMap As Object, r As Long, c As Long, s As String, k As Variant
+    Dim capRules As Collection, capRule As Variant
+    Set capRules = New Collection
     Set ids = CreateObject("Scripting.Dictionary")
     Set sequences = CreateObject("Scripting.Dictionary")
     x = W(n).Range(W(n).Cells(8, 1), W(n).Cells(LastRow(n), NCols(n))).Value2
@@ -311,6 +321,14 @@ Private Function Canonical(ByVal n As Long) As String
             If a(1) = "" Or ids.Exists(a(1)) Then Err.Raise 5, , "IDまたはキーが空欄か重複しています。"
             ids.Add a(1), True
             ValidateRow n, a
+            If n = 3 Then
+                If a(7) = "capacity" Then
+                    For Each capRule In capRules
+                        If capRule(0) = a(2) And capRule(1) = a(3) And capRule(2) < a(5) And a(4) < capRule(3) Then Err.Raise 5, , "共通定員の同一優先順位で時間帯が重複しています"
+                    Next
+                    capRules.Add Array(a(2), a(3), a(4), a(5))
+                End If
+            End If
             If n = 5 Then
                 If sequences.Exists(Left$(a(1), 14)) Then Err.Raise 5, , "同時刻の予約識別子重複"
                 sequences.Add Left$(a(1), 14), True
@@ -322,7 +340,7 @@ Private Function Canonical(ByVal n As Long) As String
             s = s & vbCrLf
         End If
     Next
-    If n = 4 And ids.Count - IIf(ids.Exists("affiliations"), 1, 0) - IIf(ids.Exists("affiliation_codes"), 1, 0) <> 7 Then Err.Raise 5, , "visit_policy.csv の設定は7件必要です。sample_data の設定キーと照合してください。"
+    If n = 4 And ids.Count - IIf(ids.Exists("affiliations"), 1, 0) - IIf(ids.Exists("affiliation_codes"), 1, 0) - IIf(ids.Exists("end_of_life_ignore_capacity"), 1, 0) - IIf(ids.Exists("max_choice_buttons"), 1, 0) - IIf(ids.Exists("max_time_slot_buttons"), 1, 0) <> 7 Then Err.Raise 5, , "visit_policy.csv の設定は7件必要です。sample_data の設定キーと照合してください。"
     If n = 4 Then Set codeMap = PolicyAffiliationCodes()
     Canonical = s
 End Function
@@ -443,6 +461,7 @@ Private Sub ConfigureVisitorLists()
     limit = PositiveInt(PolicySetting("max_visitors"))
     On Error GoTo Failed
     W(8).Unprotect
+    W(8).Range("T40:U32806").ClearContents
     For i = 0 To UBound(choices)
         W(8).Cells(40 + i, 20).Value2 = choices(i)
     Next
@@ -1011,7 +1030,7 @@ Private Sub RefreshPickers()
     RefreshPicker "B4", "M17:M516", False
     RefreshPicker BookingCell, "N40:N239", True
     RefreshPicker VisitDateCell, "Q40:Q129", False
-    RefreshPicker SlotCell, "W40:W239", True
+    RefreshPicker SlotCell, "Z40:Z239", True
     RefreshPicker StartCell, "R40:R239", False
     RefreshPicker EndCell, "S40:S239", False
 End Sub
@@ -1094,7 +1113,7 @@ Private Sub RefreshUI()
     sh.Rows("20:22").Hidden = (sh.Range("V9").Value2 <> 1)
     Dim ready As Boolean
     ready = sh.Range("V10").Value2 = 1
-    sh.Rows("23:23").Hidden = Not (editing Or ready)
+    sh.Rows("23:23").Hidden = True
     phase = "氏名候補ボタン"
     Dim countNames As Long, idx As Long, actions As Variant, areas As Variant
     If sh.Range("V5").Value2 <> 1 And sh.Range("B4").Value2 <> "" Then countNames = Val(W(1).Range("D4").Value2)
@@ -1102,6 +1121,9 @@ Private Sub RefreshUI()
     sh.Rows(24).Hidden = (countNames = 0)
     sh.Rows(25).Hidden = (countNames < 3)
     sh.Rows("27:228").Hidden = (sh.Range("V11").Value2 <> 1)
+    RenderReceptionChoices sh
+    sh.Rows(109).Hidden = (sh.Range("V9").Value2 <> 1)
+    sh.Rows(110).Hidden = Not (editing Or ready)
     actions = Array("ChooseFirst", "ChooseSecond", "ChooseThird", "ChooseFourth")
     areas = Array("A24:C24", "D24:F24", "A25:C25", "D25:F25")
     For idx = 0 To 3
@@ -1113,9 +1135,9 @@ Private Sub RefreshUI()
     phase = "予約ボタン"
     PositionButton "ShowCalendar", "E6:F6", sh.Range("V5").Value2 = 1
     PositionButton "CancelVisit", "D11:F11", sh.Range("V6").Value2 = 1 And Not editing
-    PositionButton "StartChange", IIf(editing, "D23:F23", "B11:C11"), editing Or (sh.Range("V6").Value2 = 1 And Val(W(1).Range("B7").Value2) > 0)
+    PositionButton "StartChange", IIf(editing, "D110:F110", "B11:C11"), editing Or (sh.Range("V6").Value2 = 1 And Val(W(1).Range("B7").Value2) > 0)
     sh.Buttons("StartChange").Caption = IIf(editing, "変更をやめる", "予約を変更")
-    PositionButton "RegisterVisit", IIf(editing, "B23:C23", "B23:F23"), editing Or ready
+    PositionButton "RegisterVisit", IIf(editing, "B110:C110", "B110:F110"), editing Or ready
     With sh.Buttons("RegisterVisit")
         .Font.Color = IIf(ready, RGB(0, 0, 0), RGB(145, 145, 145))
     End With
@@ -1126,6 +1148,98 @@ Failed:
     reason = Err.Description
     sh.Protect UserInterfaceOnly:=True
     Err.Raise 5, , "受付の更新に失敗しました（" & phase & "）" & vbCrLf & reason
+End Sub
+
+Private Function ButtonLimit(ByVal key As String, ByVal defaultValue As Long) As Long
+    Dim hit As Variant
+    hit = Application.Match(key, W(4).Range("A8:A20"), 0)
+    ButtonLimit = defaultValue
+    If Not IsError(hit) Then ButtonLimit = CLng(W(4).Cells(CLng(hit) + 7, 2).Value2)
+End Function
+
+Private Function ChoiceCount(ByVal kind As String) As Long
+    If kind = "slot" Then
+        ChoiceCount = Application.CountIf(W(8).Range("W40:W239"), "?*")
+    ElseIf kind = "relation" Then
+        ChoiceCount = UBound(RelationshipChoices(CStr(PolicySetting("relationship_options")))) + 1
+    Else
+        ChoiceCount = PositiveInt(PolicySetting("max_visitors"))
+    End If
+End Function
+
+Private Function ChoiceAddress(ByVal firstRow As Long, ByVal i As Long) As String
+    Dim col As Long, r As Long
+    col = (i Mod 3) * 2
+    r = firstRow + i \ 3
+    ChoiceAddress = Chr$(65 + col) & r & ":" & Chr$(66 + col) & r
+End Function
+
+Private Sub RenderReceptionChoices(ByVal sh As Worksheet)
+    Dim kind As Variant, firstRow As Long, physical As Long, limit As Long, count As Long
+    Dim shown As Boolean, active As Boolean, i As Long, n As Long, addr As String, key As String
+    For Each kind In Array("slot", "relation", "visitors")
+        count = 0
+        If kind = "slot" Then
+            firstRow = 29: physical = 24: n = 67
+            limit = ButtonLimit("max_time_slot_buttons", 24)
+            active = sh.Range("V11").Value2 = 1
+        Else
+            firstRow = IIf(kind = "relation", 99, 105): physical = 12: n = 4
+            limit = ButtonLimit("max_choice_buttons", 8)
+            active = sh.Range("V9").Value2 = 1
+        End If
+        If loaded Then count = ChoiceCount(CStr(kind))
+        If kind <> "slot" Then
+            active = active And count <= limit
+            sh.Rows(firstRow - 1).Hidden = Not active
+        End If
+        For i = 0 To n - 1
+            sh.Rows(firstRow + i).Hidden = Not (active And i * 3 < count)
+        Next
+        For i = 0 To physical - 1
+            addr = ChoiceAddress(firstRow, i)
+            key = "choice_" & kind & "_" & i
+            shown = active And i < count And count <= limit
+            If kind = "slot" Then shown = shown And W(1).Cells(40 + i, 5).Value2 = "可能"
+            PositionButton key, addr, shown
+            If shown Then
+                sh.Buttons(key).Caption = CStr(sh.Range(addr).Cells(1, 1).Value2)
+                sh.Buttons(key).Font.Size = 10
+            End If
+        Next
+    Next
+    sh.Rows("96:97").Hidden = True
+    sh.Rows("103:103").Hidden = True
+    sh.Rows("111:228").Hidden = True
+End Sub
+
+Public Sub ChooseReception()
+    Dim parts As Variant, kind As String, i As Long, limit As Long, count As Long, sh As Worksheet
+    If Not loaded Or autoBusy Then Exit Sub
+    On Error GoTo Failed
+    parts = Split(CStr(Application.Caller), "_")
+    If UBound(parts) <> 2 Then Exit Sub
+    kind = parts(1): i = CLng(parts(2))
+    Set sh = W(8)
+    count = ChoiceCount(kind)
+    limit = IIf(kind = "slot", ButtonLimit("max_time_slot_buttons", 24), ButtonLimit("max_choice_buttons", 8))
+    If i < 0 Or i >= count Or count > limit Then Exit Sub
+    Application.Calculate
+    If kind = "slot" Then
+        If sh.Range("V11").Value2 <> 1 Or W(1).Cells(40 + i, 5).Value2 <> "可能" Then Exit Sub
+        autoBusy = True
+        sh.Range(SlotCell).Value2 = sh.Cells(40 + i, 23).Value2
+    ElseIf sh.Range("V9").Value2 = 1 Then
+        autoBusy = True
+        If kind = "relation" Then sh.Range(RelationCell).Value2 = sh.Cells(40 + i, 20).Value2
+        If kind = "visitors" Then sh.Range(VisitorsCell).Value2 = sh.Cells(40 + i, 21).Value2
+    End If
+    RefreshUI
+    autoBusy = False
+    Exit Sub
+Failed:
+    autoBusy = False
+    MsgBox Err.Description, vbExclamation
 End Sub
 
 Private Sub PositionButton(ByVal name As String, ByVal addr As String, ByVal shown As Boolean)
@@ -1441,6 +1555,24 @@ Failed:
 End Sub
 
 Public Sub ShowToday()
+    If Not loaded Then
+        MsgBox "DBを読み込んでください。", vbExclamation
+        Exit Sub
+    End If
+    If ActiveSheet.Name = W(9).Name Then
+        RenderToday
+    Else
+        ' The sheet-activation event owns the refresh, like direct tab clicks.
+        W(9).Activate
+        If Not Application.EnableEvents Then RenderToday
+    End If
+End Sub
+
+Public Sub TodayActivated()
+    If loaded Then RenderToday
+End Sub
+
+Private Sub RenderToday()
     Dim visitors As Long, arrived As Long, missing As Long, absent As Long
     Dim sh As Worksheet, r As Long, dest As Long, x As Variant, a As Variant, hit As Variant
     Dim pending As String, done As String, j As Long, state As String, overdue As Long, current As Long, showPast As Boolean
@@ -1487,7 +1619,6 @@ Public Sub ShowToday()
     Next
     sh.Range("A4").Value2 = "本日 " & current & "組 / 予定 " & visitors & "名　来訪済 " & arrived & "組　未到着 " & (current - arrived - missing - absent) & "組　要確認 " & missing & "組　来訪なし " & absent & "組"
     sh.Range("A6").Value2 = "前日以前の未確定 " & overdue & "組（一覧の先頭）"
-    sh.Activate
     Exit Sub
 Failed:
     MsgBox Err.Description, vbExclamation

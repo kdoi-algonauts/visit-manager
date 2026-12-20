@@ -74,13 +74,21 @@ try {
     if ($engine.Range('B3').Value2 -ne 'READY') { throw 'Workbook_Open failed. Check Excel macro policy.' }
     if ($book.ActiveSheet.Name -ne '受付') { throw 'Startup sheet is not reception' }
     Assert-Layout
+    $todaySheet = $book.Worksheets.Item('本日の予定')
+    $todaySheet.Activate()
+    if ([string]$todaySheet.Range('A8').Value2 -notlike '*1030aaM') { throw 'Direct tab did not refresh today list' }
+    $fromTab = [string]$todaySheet.Range('A8').Value2
+    $guide.Activate()
+    $excel.Run("'$($book.Name)'!ShowToday")
+    if ([string]$todaySheet.Range('A8').Value2 -ne $fromTab) { throw 'Today tab and button differ' }
+    $guide.Activate()
     foreach ($key in 'ChooseFourth','ChooseThird') {
         $guide.Range('B4').Value2 = '山'
         Assert-Picker B4 4
         Invoke-Button $key
         if ($key -eq 'ChooseThird') {
             Assert-Picker B9 1
-            if ($engine.Range('B13').Value2 -ne 1) { throw 'Wrong existing reservation' }
+            if ($engine.Range('B13').Value2 -ne "$($tomorrow.Replace('-',''))1030aaM") { throw 'Wrong existing reservation' }
         } elseif ($engine.Range('L6').Value2 -ne 4) { throw 'Wrong fourth resident' }
     }
     $guide.Range('B4').Value2 = 'ヤマダ'
@@ -93,9 +101,9 @@ try {
     Invoke-Button ChooseFirst
     if ($engine.Range('L6').Value2 -ne 1) { throw 'Wrong first resident' }
     $guide.Range('B15').Value2 = [datetime]::Today.AddDays(1).ToOADate()
-    Assert-Picker B16 3
+    Assert-Picker B16 2
     Assert-Layout
-    if ($guide.Range('A31').Text -ne '13:00～13:30') { throw 'Time slot display is incomplete' }
+    if ($guide.Range('E29').Text -notlike '*13:00～13:30*') { throw 'Time slot display is incomplete' }
     $guide.Range('B16').Value2 = '13:00～13:30'
     if (!$guide.Range('B16').Validation.Value -or
         [math]::Abs([double]$engine.Range('D10').Value2 - 13/24) -gt 0.000001 -or

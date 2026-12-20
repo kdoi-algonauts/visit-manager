@@ -8,3 +8,6 @@ relationship_options,配偶者|子|孫|兄弟姉妹|親族|友人|その他,続�
 max_visitors,3,1組あたりの人数上限（看取りを含む）
 affiliations,従来|ユニット,所属の候補（半角 | 区切り・表示順。ALLは使用不可）
 affiliation_codes,従来:M|ユニット:U,予約ID用の所属コード（所属名:大文字1字を半角 | で区切る）
+end_of_life_ignore_capacity,false,看取り時に定員を免除する true / false
+max_choice_buttons,8,続柄と人数の最大ボタン数（1～12）
+max_time_slot_buttons,24,時間枠の最大ボタン数（1～24）
