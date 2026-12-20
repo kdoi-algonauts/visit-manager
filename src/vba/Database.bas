@@ -36,6 +36,30 @@ Private Const ChangeIdCell As String = "X4"
 Private Function W(ByVal n As Long) As Worksheet
     Set W = ThisWorkbook.Worksheets(Choose(n, "氏名検索", "入居者管理", "日時管理", "制約設定", "予約管理", "月間カレンダー", "月間予約一覧", "受付", "本日の予定"))
 End Function
+' Excel dependencies stay clean between minute changes. The booking decision
+' (B11) still reads NOW() and is recalculated immediately before registration.
+Private Function UpdateClock() As Boolean
+    Dim stamp As Date, oldTime As Date, engine As Worksheet, newDay As Boolean
+    Set engine = W(1)
+    stamp = Now
+    oldTime = CDate(engine.Range("AZ2").Value2)
+    If engine.Range("AZ1").Value2 <> Fix(CDbl(stamp)) Then
+        engine.Range("AZ1").Value2 = Fix(CDbl(stamp))
+        newDay = True
+    End If
+    If newDay Or DateDiff("n", oldTime, stamp) <> 0 Or (Second(oldTime) = 0) <> (Second(stamp) = 0) Then
+        engine.Range("AZ2").Value2 = CDbl(stamp)
+        UpdateClock = newDay
+        If Not IsError(W(8).Range(VisitDateCell).Value2) Then
+            If W(8).Range(VisitDateCell).Value2 = Fix(CDbl(stamp)) Then UpdateClock = True
+        End If
+    End If
+End Function
+
+Public Sub SyncVisitClock()
+    If loaded Then Call UpdateClock()
+End Sub
+
 Private Function CurrentSheetNumber() As Long
     Dim n As Long
     For n = 1 To 9
@@ -576,7 +600,8 @@ Public Sub LoadAll()
         W(n).Unprotect
         W(n).Protect UserInterfaceOnly:=True
     Next
-    W(6).Range("B3").Formula = "=TODAY()"
+    W(6).Range("B3").Formula = "='氏名検索'!$AZ$1"
+    Call UpdateClock()
     W(1).Range("B3").Value2 = "LOADING"
     W(1).Range("L4:N4").ClearContents
     W(8).Range("B4:F4,B9:F9").ClearContents
@@ -730,6 +755,7 @@ End Sub
 Public Sub RegisterVisit()
     On Error GoTo Failed
     GuardWrite: CheckSaved
+    SyncVisitClock
     Application.Calculate
     GuardSelection
     If W(8).Range("V10").Value2 <> 1 Then Exit Sub
@@ -827,6 +853,7 @@ End Function
 Public Sub CancelVisit()
     On Error GoTo Failed
     GuardWrite: CheckSaved
+    SyncVisitClock
     Application.Calculate
     GuardSelection
     If Len(CStr(W(8).Range(ChangeIdCell).Value2)) > 0 Then Err.Raise 5, , "先に「変更をやめる」を押してください。"
@@ -920,7 +947,7 @@ Public Sub CalendarChanged()
     On Error GoTo Finally
     W(6).Range("B3").NumberFormat = "yyyy-mm-dd"
     If Not ValidCalendarStart(W(6).Range("B3").Value2) Then
-        W(6).Range("B3").Formula = "=TODAY()"
+        W(6).Range("B3").Formula = "='氏名検索'!$AZ$1"
         MsgBox "表示開始日が範囲外です。", vbExclamation
     End If
     RefreshCalendarNotes
@@ -1086,11 +1113,37 @@ Private Sub ClearDraft()
     W(8).Range("B16:F18,B20:F21").ClearContents
 End Sub
 
-Private Sub ResetNameInput()
-    ClearChange
-    W(8).Range("B9:F9").ClearContents
-    ClearDraft
-    W(8).Range("B15:F15").ClearContents
+Private Sub ResetNameInput(Optional ByVal selectedLabel As String = "")
+    ' Batch the same dependent edits as Calc's batch_search. Excel settings
+    ' apply to other workbooks too, so restore the caller's exact state.
+    Dim oldMode As XlCalculation, events As Boolean, redraw As Boolean, reason As String
+    oldMode = Application.Calculation
+    events = Application.EnableEvents
+    redraw = Application.ScreenUpdating
+    On Error GoTo Failed
+    Application.EnableEvents = False
+    Application.ScreenUpdating = False
+    If oldMode <> xlCalculationManual Then Application.Calculation = xlCalculationManual
+    If Len(selectedLabel) > 0 Then W(8).Range("B4").Value2 = selectedLabel
+    SyncVisitClock
+    SearchResident
+RestoreState:
+    On Error Resume Next
+    Err.Clear
+    If oldMode <> xlCalculationManual Then Application.Calculation = oldMode
+    Application.ScreenUpdating = redraw
+    Application.EnableEvents = events
+    If Err.Number <> 0 Then reason = reason & " Excel設定の復元に失敗しました。" & Err.Description
+    On Error GoTo 0
+    If Len(reason) > 0 Then Err.Raise 5, , reason
+    Exit Sub
+Failed:
+    reason = Err.Description
+    Resume RestoreState
+End Sub
+
+Private Sub SearchResident()
+    W(8).Range("X4,X6,B9:F9,B15:F18,B20:F21").ClearContents
     W(1).Range("O4").Value2 = W(8).Range("B4").Value2
     ClearNext
     CalculatePending
@@ -1105,7 +1158,7 @@ Private Sub ResetNameInput()
         If W(8).Range("V8").Value2 = 1 Then W(8).Range(VisitDateCell).Value2 = W(1).Range("O40").Value2
         RefreshUI
     Else
-        RefreshNext
+        RefreshNext True
     End If
 End Sub
 
@@ -1117,8 +1170,7 @@ Private Sub ChooseResident(ByVal idx As Long, ByVal buttonName As String)
     Dim labelText As String
     labelText = CStr(W(8).Cells(16 + idx, 13).Value2)
     If labelText = "" Or labelText <> W(8).Buttons(buttonName).Caption Or W(8).Range("B4").Value2 <> W(1).Range("O4").Value2 Or W(1).Range("L6").Value2 <> "" Or Val(W(1).Range("D4").Value2) < 2 Then Err.Raise 5, , "候補が変わりました。氏名を再検索してください。"
-    W(8).Range("B4").Value2 = labelText
-    ResetNameInput
+    ResetNameInput labelText
     autoBusy = False
     Exit Sub
 Failed:
@@ -1150,7 +1202,10 @@ Private Sub RefreshUI()
     sh.Unprotect
     phase = "表示行"
     If sh.Range("V6").Value2 = 1 Then
-        If Val(W(1).Range("B7").Value2) + Val(W(1).Range("F7").Value2) = 1 And sh.Range("B9").Value2 = "" Then sh.Range("B9").Value2 = sh.Range("N40").Value2
+        If Val(W(1).Range("B7").Value2) + Val(W(1).Range("F7").Value2) = 1 And sh.Range("B9").Value2 = "" Then
+            sh.Range("B9").Value2 = sh.Range("N40").Value2
+            CalculatePending
+        End If
     End If
     sh.Rows("6:7").Hidden = (sh.Range("V5").Value2 <> 1)
     Dim editing As Boolean
@@ -1191,7 +1246,13 @@ Private Sub RefreshUI()
         End If
     Next
     phase = "入力候補"
-    If loaded Then RefreshPickers
+    If loaded Then
+        If sh.Range("V5").Value2 = 1 Then
+            RefreshPickers
+        Else
+            RefreshPicker "B4", "M17:M516", False
+        End If
+    End If
     phase = "予約ボタン"
     PositionButton "ShowCalendar", "E6:F6", sh.Range("V5").Value2 = 1
     PositionButton "CancelVisit", "D11:F11", sh.Range("V6").Value2 = 1 And Not editing
@@ -1242,6 +1303,7 @@ Private Sub RenderReceptionChoices(ByVal sh As Worksheet)
     Dim kind As Variant, firstRow As Long, physical As Long, limit As Long, count As Long
     Dim shown As Boolean, active As Boolean, i As Long, n As Long, addr As String, key As String
     Dim groups As New Collection, choiceGroup As Variant
+    Dim visibleRows As Long
     For Each kind In Array("slot", "relation", "visitors")
         count = 0
         If kind = "slot" Then
@@ -1253,7 +1315,7 @@ Private Sub RenderReceptionChoices(ByVal sh As Worksheet)
             limit = ButtonLimit("max_choice_buttons", 8)
             active = sh.Range("V7").Value2 = 1
         End If
-        If loaded Then count = ChoiceCount(CStr(kind))
+        If loaded And active Then count = ChoiceCount(CStr(kind))
         Dim fallbackRow As Long
         fallbackRow = IIf(kind = "slot", 16, IIf(kind = "relation", 20, 21))
         sh.Rows(fallbackRow).Hidden = Not (active And count > limit)
@@ -1262,9 +1324,10 @@ Private Sub RenderReceptionChoices(ByVal sh As Worksheet)
             sh.Rows(firstRow - 1).Hidden = Not active
         End If
         groups.Add Array(kind, firstRow, physical, IIf(active And count <= limit, count, 0))
-        For i = 0 To n - 1
-            sh.Rows(firstRow + i).Hidden = Not (active And i * 3 < count)
-        Next
+        visibleRows = 0
+        If active Then visibleRows = (count + 2) \ 3
+        If visibleRows > 0 Then sh.Rows(firstRow).Resize(visibleRows).Hidden = False
+        If visibleRows < n Then sh.Rows(firstRow + visibleRows).Resize(n - visibleRows).Hidden = True
     Next
     sh.Rows("96:97").Hidden = True
     sh.Rows("103:103").Hidden = True
@@ -1278,44 +1341,104 @@ Private Sub RenderReceptionChoices(ByVal sh As Worksheet)
             shown = i < count
             If kind = "slot" Then shown = shown And W(1).Cells(40 + i, 5).Value2 = "可能"
             PositionButton key, addr, shown
-            If shown Then
-                sh.Buttons(key).Caption = CStr(sh.Range(addr).Cells(1, 1).Value2)
-                sh.Shapes(key).AlternativeText = "選択 " & sh.Buttons(key).Caption
-                sh.Buttons(key).Font.Size = 10
-                sh.Buttons(key).Font.Bold = (Left$(sh.Buttons(key).Caption, 2) = ChrW(&H2713) & " ")
-                sh.Buttons(key).Font.Color = IIf(sh.Buttons(key).Font.Bold, RGB(21, 87, 160), RGB(34, 34, 34))
-            End If
+            If shown Then PaintChoice sh, key, addr
         Next
     Next
 End Sub
 
+Private Sub PaintChoice(ByVal sh As Worksheet, ByVal key As String, ByVal addr As String)
+    Dim label As String, selected As Boolean
+    label = CStr(sh.Range(addr).Cells(1, 1).Value2)
+    selected = Left$(label, 2) = ChrW(&H2713) & " "
+    With sh.Buttons(key)
+        .Caption = label
+        .Font.Size = 10
+        .Font.Bold = selected
+        .Font.Color = IIf(selected, RGB(21, 87, 160), RGB(34, 34, 34))
+    End With
+    sh.Shapes(key).AlternativeText = "選択 " & label
+End Sub
+
+' Selection changes do not change the layout, the resident or the list sources.
+Private Sub RefreshSelection(ByVal sh As Worksheet, ByVal kind As String)
+    Dim firstRow As Long, n As Long, i As Long, key As String, addr As String
+    Dim ready As Boolean, btn As Shape
+    On Error GoTo FullRefresh
+    CalculatePending
+    Select Case kind
+        Case "slot": firstRow = 29: n = 24
+        Case "relation": firstRow = 99: n = 12
+        Case "visitors": firstRow = 105: n = 12
+    End Select
+    For i = 0 To n - 1
+        key = "choice_" & kind & "_" & i
+        Set btn = sh.Shapes(key)
+        If btn.Visible Then
+            addr = ChoiceAddress(firstRow, i)
+            If sh.Buttons(key).Caption <> CStr(sh.Range(addr).Cells(1, 1).Value2) Then PaintChoice sh, key, addr
+        End If
+    Next
+    ready = sh.Range("V10").Value2 = 1
+    If ready <> CBool(sh.Shapes("RegisterVisit").Visible) Then PositionButton "RegisterVisit", "A110:D110", ready
+    Exit Sub
+FullRefresh:
+    RefreshUI
+End Sub
+
 Public Sub ChooseReception()
-    Dim parts As Variant, kind As String, i As Long, limit As Long, count As Long, sh As Worksheet
+    ApplyChoice CStr(Application.Caller)
+End Sub
+
+Private Sub ApplyChoice(ByVal key As String)
+    Dim parts As Variant, kind As String, i As Long, sh As Worksheet, field As String, sourceCol As Long
+    Dim changed As Boolean, v As Variant, events As Boolean, redraw As Boolean, reason As String
     If Not loaded Or autoBusy Then Exit Sub
     On Error GoTo Failed
-    parts = Split(CStr(Application.Caller), "_")
+    parts = Split(key, "_")
     If UBound(parts) <> 2 Then Exit Sub
     kind = parts(1): i = CLng(parts(2))
     Set sh = W(8)
-    count = ChoiceCount(kind)
-    limit = IIf(kind = "slot", ButtonLimit("max_time_slot_buttons", 24), ButtonLimit("max_choice_buttons", 8))
-    If i < 0 Or i >= count Or count > limit Then Exit Sub
-    CalculatePending
-    If kind = "slot" Then
-        If sh.Range("V11").Value2 <> 1 Or W(1).Cells(40 + i, 5).Value2 <> "可能" Then Exit Sub
-        autoBusy = True
-        sh.Range(SlotCell).Value2 = sh.Cells(40 + i, 23).Value2
-    ElseIf sh.Range("V7").Value2 = 1 Then
-        autoBusy = True
-        If kind = "relation" Then sh.Range(RelationCell).Value2 = sh.Cells(40 + i, 20).Value2
-        If kind = "visitors" Then sh.Range(VisitorsCell).Value2 = sh.Cells(40 + i, 21).Value2
+    If Not sh.Shapes(key).Visible Then Exit Sub
+    events = Application.EnableEvents
+    redraw = Application.ScreenUpdating
+    autoBusy = True
+    Application.EnableEvents = False
+    Application.ScreenUpdating = False
+    changed = UpdateClock()
+    If changed Then
+        RefreshUI
+        If Not sh.Shapes(key).Visible Then GoTo Done
     End If
-    RefreshUI
+    Select Case kind
+        Case "slot"
+            If sh.Range("V11").Value2 <> 1 Or W(1).Cells(40 + i, 5).Value2 <> "可能" Then GoTo Done
+            field = SlotCell: sourceCol = 23
+        Case "relation"
+            field = RelationCell: sourceCol = 20
+        Case "visitors"
+            field = VisitorsCell: sourceCol = 21
+        Case Else
+            GoTo Done
+    End Select
+    If sh.Range("V7").Value2 <> 1 Then GoTo Done
+    v = sh.Cells(40 + i, sourceCol).Value2
+    If Len(CStr(v)) = 0 Then GoTo Done
+    If sh.Range(field).Value2 <> v Then
+        sh.Range(field).Value2 = v
+        RefreshSelection sh, kind
+    End If
+Done:
+    On Error Resume Next
+    If autoBusy Then
+        Application.ScreenUpdating = redraw
+        Application.EnableEvents = events
+    End If
     autoBusy = False
+    If Len(reason) > 0 Then MsgBox reason, vbExclamation
     Exit Sub
 Failed:
-    autoBusy = False
-    MsgBox Err.Description, vbExclamation
+    reason = Err.Description
+    Resume Done
 End Sub
 
 Private Sub PositionButton(ByVal name As String, ByVal addr As String, ByVal shown As Boolean)
@@ -1325,19 +1448,35 @@ Private Sub PositionButton(ByVal name As String, ByVal addr As String, ByVal sho
     Set rng = W(8).Range(addr)
     If name = "RegisterVisit" Then W(8).Buttons(name).Caption = IIf(Len(CStr(W(8).Range(ChangeIdCell).Value2)) > 0, "変更を確定", "予約を確定")
     If name = "RegisterVisit" Then btn.AlternativeText = W(8).Buttons(name).Caption
-    btn.Placement = xlFreeFloating
-    btn.Visible = IIf(shown, msoTrue, msoFalse)
+    If btn.Placement <> xlFreeFloating Then btn.Placement = xlFreeFloating
+    If CBool(btn.Visible) <> shown Then btn.Visible = IIf(shown, msoTrue, msoFalse)
     If shown Then
-        btn.Left = rng.Left + 2: btn.Top = rng.Top + 2
-        btn.Width = rng.Width - 4: btn.Height = rng.Height - 4
+        If Abs(btn.Left - (rng.Left + 2)) > 0.25 Then btn.Left = rng.Left + 2
+        If Abs(btn.Top - (rng.Top + 2)) > 0.25 Then btn.Top = rng.Top + 2
+        If Abs(btn.Width - (rng.Width - 4)) > 0.25 Then btn.Width = rng.Width - 4
+        If Abs(btn.Height - (rng.Height - 4)) > 0.25 Then btn.Height = rng.Height - 4
     End If
 End Sub
 
-Public Sub HomeChanged()
+Public Sub HomeChanged(ByVal target As Range)
+    Dim changed As Boolean, field As String, newName As Boolean
     If autoBusy Or Not loaded Then Exit Sub
     On Error GoTo Failed
     autoBusy = True
-    If W(8).Range("B4").Value2 <> W(1).Range("O4").Value2 Then
+    newName = W(8).Range("B4").Value2 <> W(1).Range("O4").Value2
+    If Not newName Then changed = UpdateClock()
+    If Not newName And Not changed And target.Areas.Count = 1 And target.Rows.Count = 1 Then
+        If target.Column = 2 And target.Columns.Count <= 5 Then
+            Select Case target.Row
+                Case 16: field = "slot"
+                Case 20: field = "relation"
+                Case 21: field = "visitors"
+            End Select
+        End If
+    End If
+    If field <> "" Then
+        RefreshSelection W(8), field
+    ElseIf newName Then
         ResetNameInput
     Else
         If Not EnforceMinimumDate(True) Then
@@ -1358,13 +1497,16 @@ Failed:
     MsgBox Err.Description, vbExclamation
 End Sub
 
-Private Sub RefreshNext()
+Private Sub RefreshNext(Optional ByVal searchReady As Boolean = False)
     Dim wasBusy As Boolean, reason As String
     wasBusy = autoBusy
     On Error GoTo Failed
     autoBusy = True
-    ClearNext
-    CalculatePending
+    If Not searchReady Then
+        SyncVisitClock
+        ClearNext
+        CalculatePending
+    End If
     If W(1).Range("L6").Value2 <> "" Then
         ' Keep the first available day in an empty form. Preserve edited bookings.
         Dim useFirstDay As Boolean

@@ -162,12 +162,13 @@ function fillColumns(sheet,cols,count,rowFormulas){
   cols.forEach((c,j)=>{(allFormulas[sheet.name]??={})[c+'8']=rows[0][j];});
 }
 cell(people,'H7','検索行');
-fillColumns(people,['H'],demoPeople,r=>{
+fillColumns(people,['H','I'],demoPeople,r=>{
   const tokens=Array.from({length:8},(_,j)=>{
     const t=`'受付'!$H$${j+4}`;
-    return `OR(${t}="",ISNUMBER(FIND(${t},LOWER(B${r}&" "&D${r}&" "&SUBSTITUTE(SUBSTITUTE(C${r}," ",""),"　","")))))`;
+    return `IF(${t}="",TRUE,ISNUMBER(FIND(${t},I${r})))`;
   });
-  return [`=IF(AND(A${r}<>"",'受付'!$G$4<>"",'受付'!$G$12="",${tokens.join(',')}),COUNTIF($H$7:H${r-1},">0")+1,0)`];
+  const normalized=`=IF(A${r}="","",LOWER(B${r}&" "&D${r}&" "&SUBSTITUTE(SUBSTITUTE(C${r}," ",""),"　","")))`;
+  return [`=IF(OR(A${r}="",'受付'!$G$4="",'受付'!$G$12<>""),0,IF(AND(${tokens.join(',')}),COUNTIF($H$7:H${r-1},">0")+1,0))`,normalized];
 });
 f(ui,'D4','=IF('+ready+',COUNTIF('+P('H')+',">0"),"")');
 cell(visits,'S7','未来予約行');cell(visits,'T7','最終実績用');cell(visits,'M7','更新対象行');
@@ -472,7 +473,7 @@ for(let i=0;i<500;i++){
  const exact=c=>'"="&SUBSTITUTE(SUBSTITUTE(SUBSTITUTE('+ref(c)+'&"","~","~~"),"*","~*"),"?","~?")';
  f(guide,'P'+r,'=IF('+ref('A')+'="","",'+ref('B')+'&" / "&'+ref('E')+'&" / "&'+ref('F')+'&IF('+ref('G')+'="",""," / 居室："&'+ref('G')+')&IF(COUNTIFS('+P('B')+','+exact('B')+','+P('E')+','+exact('E')+','+P('F')+','+exact('F')+','+P('G')+','+exact('G')+')>1," （識別 "&'+ref('A')+'&"）",""))');
  f(guide,'V'+r,'=IF(AND(P'+r+'<>"",P'+r+'=$B$4),'+(i+1)+',0)');
- f(guide,'M'+m,'=IF($B$4="",P'+r+',IFERROR(INDEX($P$40:$P$539,MATCH('+(i+1)+','+P('H')+',0)),""))');
+ f(guide,'M'+m,'=IF($B$4="",P'+r+',IF('+(i+1)+'>'+e('D4')+',"",IFERROR(INDEX($P$40:$P$539,MATCH('+(i+1)+','+P('H')+',0)),"")))');
 }
 f(guide,'V4','=MAX($V$40:$V$539)');
 for(let i=0;i<200;i++){
