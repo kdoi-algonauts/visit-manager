@@ -209,6 +209,10 @@ Private Sub ValidateRow(ByVal n As Long, ByVal a As Variant)
                 If CDbl(a(2)) < 0 Or CDbl(a(2)) <> Fix(CDbl(a(2))) Then Err.Raise 5, , "Gap invalid."
             Case "max_future_bookings"
                 Call PositiveInt(a(2))
+            Case "relationship_options"
+                Call RelationshipChoices(CStr(a(2)))
+            Case "max_visitors"
+                If PositiveInt(a(2)) > 32767 Then Err.Raise 5, , "人数上限がリストの表示可能件数を超えています。"
             Case "booking_horizon_days"
                 If a(2) <> "" Then
                     If Not IsNumeric(a(2)) Then Err.Raise 5, , "予約可能日数不正"
@@ -258,9 +262,64 @@ Private Function Canonical(ByVal n As Long) As String
             s = s & vbCrLf
         End If
     Next
-    If n = 4 And ids.Count <> 5 Then Err.Raise 5, , "visit_policy.csv の設定は5件必要です。sample_data の設定キーと照合してください。"
+    If n = 4 And ids.Count <> 7 Then Err.Raise 5, , "visit_policy.csv の設定は7件必要です。sample_data の設定キーと照合してください。"
     Canonical = s
 End Function
+Private Function RelationshipChoices(ByVal raw As String) As Variant
+    Dim choices As Variant, optionName As Variant, seen As Object, item As String
+    Set seen = CreateObject("Scripting.Dictionary")
+    If Len(raw) = 0 Then Err.Raise 5, , "続柄を設定してください。"
+    choices = Split(raw, "|")
+    For Each optionName In choices
+        item = SafeString(optionName)
+        If item = "" Or item <> Trim$(item) Or Left$(item, 1) = "　" Or Right$(item, 1) = "　" Then Err.Raise 5, , "続柄は前後の空白や空の項目を除き、半角 | で区切ってください。"
+        If seen.Exists(item) Then Err.Raise 5, , "続柄の選択肢が重複しています。"
+        seen.Add item, True
+    Next
+    RelationshipChoices = choices
+End Function
+
+Private Function PolicySetting(ByVal key As String) As Variant
+    Dim hit As Variant
+    hit = Application.Match(key, W(4).Range("A8:A20"), 0)
+    If IsError(hit) Then Err.Raise 5, , "制約設定に " & key & " がありません。"
+    PolicySetting = W(4).Cells(CLng(hit) + 7, 2).Value2
+End Function
+
+Private Sub InstallVisitorList(ByVal address As String, ByVal source As Range)
+    With W(8).Range(address).MergeArea.Validation
+        .Delete
+        .Add Type:=xlValidateList, AlertStyle:=xlValidAlertStop, Formula1:="=" & source.Address
+        .InCellDropdown = True
+        .ShowError = True
+        .ErrorMessage = "現在のリストから選んでください。"
+    End With
+End Sub
+
+Private Sub ConfigureVisitorLists()
+    Dim choices As Variant, limit As Long, i As Long, numbers() As Variant, reason As String
+    choices = RelationshipChoices(CStr(PolicySetting("relationship_options")))
+    limit = PositiveInt(PolicySetting("max_visitors"))
+    On Error GoTo Failed
+    W(8).Unprotect
+    For i = 0 To UBound(choices)
+        W(8).Cells(40 + i, 20).Value2 = choices(i)
+    Next
+    ReDim numbers(1 To limit, 1 To 1)
+    For i = 1 To limit
+        numbers(i, 1) = i
+    Next
+    W(8).Range("U40").Resize(limit, 1).Value2 = numbers
+    InstallVisitorList RelationCell, W(8).Range("T40").Resize(UBound(choices) + 1, 1)
+    InstallVisitorList VisitorsCell, W(8).Range("U40").Resize(limit, 1)
+    W(8).Protect UserInterfaceOnly:=True
+    Exit Sub
+Failed:
+    reason = Err.Description
+    W(8).Protect UserInterfaceOnly:=True
+    Err.Raise 5, , reason
+End Sub
+
 Private Sub ConfigurePolicyLists()
     On Error GoTo Finish
     Dim r As Long, key As String, reference As String
@@ -330,6 +389,7 @@ Public Sub LoadAll()
         diskSnapshots(n) = ReadText(DbPath(n))
     Next
     ConfigurePolicyLists
+    ConfigureVisitorLists
     W(1).Range("B3").Value2 = "READY"
     loaded = True
     ReleaseDbLock
@@ -405,6 +465,7 @@ Public Sub SaveCurrent()
     End If
     If Not WarnSettings(n) Then Exit Sub
     SaveDb n
+    If n = 4 Then ConfigureVisitorLists
     If n = 2 Then
         autoBusy = True
         W(8).Range("B4:F4").ClearContents
@@ -456,8 +517,12 @@ Public Sub RegisterVisit()
     result = W(1).Range("B11").Value2
     If result <> "可能" And result <> "可能（看取り）" Then Err.Raise 5, , "Not available: " & result
     n = PositiveInt(W(1).Range("J10").Value2)
-    If Application.CountIf(W(1).Range("T40:T51"), W(1).Range("H10").Value2) <> 1 Then Err.Raise 5, , "続柄をリストから選択してください。"
-    If MsgBox(W(8).Range("C25").Value2 & vbCrLf & W(1).Range("D6").Value2 & " " & Format(W(1).Range("B10"), "yyyy/mm/dd") & " " & Format(W(1).Range("D10"), "hh:mm") & "～" & Format(W(1).Range("F10"), "hh:mm") & " " & W(1).Range("H10") & " " & n & "名を確定しますか？", vbYesNo + vbQuestion + vbDefaultButton2) <> vbYes Then Exit Sub
+    Dim relation As String, limit As Long
+    limit = PositiveInt(PolicySetting("max_visitors"))
+    If n > limit Then Err.Raise 5, , "人数は1～" & limit & "名までです。"
+    relation = CStr(W(1).Range("H10").Value2)
+    If relation = "" Or InStr(relation, "|") > 0 Or InStr(1, "|" & PolicySetting("relationship_options") & "|", "|" & relation & "|", vbBinaryCompare) = 0 Then Err.Raise 5, , "現在の選択肢から続柄を選んでください。"
+    If MsgBox(W(8).Range("X6").Value2 & vbCrLf & W(1).Range("D6").Value2 & " " & Format(W(1).Range("B10"), "yyyy/mm/dd") & " " & Format(W(1).Range("D10"), "hh:mm") & "～" & Format(W(1).Range("F10"), "hh:mm") & " " & W(1).Range("H10") & " " & n & "名を確定しますか？", vbYesNo + vbQuestion + vbDefaultButton2) <> vbYes Then Exit Sub
     changeId = Val(W(8).Range(ChangeIdCell).Value2)
     If changeId > 0 Then
         hit = Application.Match(changeId, W(5).Range("A8:A" & LastRow(5)), 0)
@@ -762,7 +827,7 @@ End Sub
 
 Private Sub RefreshNameList()
     Dim n As Long
-    Application.CalculateFull
+    Application.Calculate
     If W(8).Range("B4").Value2 = "" Then
         n = Application.Count(W(2).Range("A8:A507"))
     Else
@@ -788,8 +853,43 @@ Private Sub ResetNameInput()
     ClearDraft
     W(8).Range("B15:F15").ClearContents
     W(1).Range("O4").Value2 = W(8).Range("B4").Value2
+    ClearNext
     RefreshNameList
-    RefreshNext
+    If W(1).Range("L6").Value2 = "" Or W(1).Range("L7").Value2 <> "" Then
+        If W(8).Range("V8").Value2 = 1 Then W(8).Range(VisitDateCell).Value2 = W(1).Range("O40").Value2
+        RefreshUI
+    Else
+        RefreshNext
+    End If
+End Sub
+
+Private Sub ChooseResident(ByVal idx As Long, ByVal buttonName As String)
+    If autoBusy Or Not loaded Then Exit Sub
+    On Error GoTo Failed
+    autoBusy = True
+    Application.Calculate
+    Dim labelText As String
+    labelText = CStr(W(8).Cells(16 + idx, 13).Value2)
+    If labelText = "" Or labelText <> W(8).Buttons(buttonName).Caption Or W(8).Range("B4").Value2 <> W(1).Range("O4").Value2 Or W(1).Range("L6").Value2 <> "" Or Val(W(1).Range("D4").Value2) < 2 Then Err.Raise 5, , "候補が変わりました。氏名を再検索してください。"
+    W(8).Range("B4").Value2 = labelText
+    ResetNameInput
+    autoBusy = False
+    Exit Sub
+Failed:
+    autoBusy = False
+    MsgBox Err.Description, vbExclamation
+End Sub
+Public Sub ChooseFirst()
+    ChooseResident 1, "ChooseFirst"
+End Sub
+Public Sub ChooseSecond()
+    ChooseResident 2, "ChooseSecond"
+End Sub
+Public Sub ChooseThird()
+    ChooseResident 3, "ChooseThird"
+End Sub
+Public Sub ChooseFourth()
+    ChooseResident 4, "ChooseFourth"
 End Sub
 
 ' All business decisions and visibility flags are spreadsheet formulas.
@@ -797,12 +897,15 @@ Private Sub RefreshUI()
     On Error GoTo Failed
     Dim sh As Worksheet
     Set sh = W(8)
-    Application.CalculateFull
+    Application.Calculate
     If sh.Range("V6").Value2 = 1 Then
         If Val(W(1).Range("B7").Value2) + Val(W(1).Range("F7").Value2) = 1 And sh.Range("B9").Value2 = "" Then sh.Range("B9").Value2 = sh.Range("N40").Value2
     End If
     sh.Rows("6:7").Hidden = (sh.Range("V5").Value2 <> 1)
+    Dim editing As Boolean
+    editing = Val(sh.Range(ChangeIdCell).Value2) > 0
     sh.Rows("8:11").Hidden = (sh.Range("V6").Value2 <> 1)
+    If editing Then sh.Rows("9:10").Hidden = True
     sh.Rows("12:12").Hidden = (sh.Range("V5").Value2 <> 1)
     sh.Rows("13:15").Hidden = (sh.Range("V7").Value2 <> 1)
     sh.Rows("16:16").Hidden = (sh.Range("V11").Value2 <> 1)
@@ -811,8 +914,22 @@ Private Sub RefreshUI()
     sh.Rows("20:22").Hidden = (sh.Range("V9").Value2 <> 1)
     sh.Rows("23:23").Hidden = (sh.Range("V10").Value2 <> 1)
     PositionButton "ShowCalendar", "E6:F6", sh.Range("V5").Value2 = 1
-    PositionButton "UpdateVisitStatus", "B11:F11", sh.Range("V6").Value2 = 1
+    PositionButton "UpdateVisitStatus", "D11:F11", sh.Range("V6").Value2 = 1 And Not editing
+    PositionButton "StartChange", "B11:C11", sh.Range("V6").Value2 = 1 And (editing Or Val(W(1).Range("B7").Value2) > 0)
+    sh.Buttons("StartChange").Caption = IIf(editing, "変更をやめる", "予約を変更")
     PositionButton "RegisterVisit", "B23:F23", sh.Range("V10").Value2 = 1
+    Dim countNames As Long, idx As Long, actions As Variant, areas As Variant
+    If sh.Range("V5").Value2 <> 1 And sh.Range("B4").Value2 <> "" Then countNames = Val(W(1).Range("D4").Value2)
+    If countNames < 2 Then countNames = 0
+    sh.Rows("24").Hidden = (countNames = 0)
+    sh.Rows("25").Hidden = (countNames < 3)
+    sh.Rows("27:228").Hidden = (sh.Range("V11").Value2 <> 1)
+    actions = Array("ChooseFirst", "ChooseSecond", "ChooseThird", "ChooseFourth")
+    areas = Array("A24:C24", "D24:F24", "A25:C25", "D25:F25")
+    For idx = 0 To 3
+        PositionButton CStr(actions(idx)), CStr(areas(idx)), idx < countNames
+        If idx < countNames Then sh.Buttons(actions(idx)).Caption = CStr(sh.Cells(17 + idx, 13).Value2)
+    Next
     sh.Range("V12").Value2 = sh.Range("B15").Value2
     Exit Sub
 Failed:
@@ -858,7 +975,7 @@ Private Sub RefreshNext()
     wasBusy = autoBusy
     autoBusy = True
     ClearNext
-    Application.CalculateFull
+    Application.Calculate
     If W(1).Range("L6").Value2 <> "" Then SearchNext False
     EnforceMinimumDate False
     If W(8).Range("V7").Value2 = 1 And Len(CStr(W(8).Range(VisitDateCell).Value2)) = 0 Then
@@ -877,7 +994,7 @@ Private Function EnforceMinimumDate(ByVal showError As Boolean) As Boolean
     Dim v As Variant, minimum As Double, maximum As Double, valid As Boolean
     Application.Calculate
     If W(8).Range("V7").Value2 <> 1 Then Exit Function
-    W(8).Range(VisitDateCell).NumberFormat = "yyyy-mm-dd"
+    W(8).Range(VisitDateCell).NumberFormat = "[$-411]yyyy/mm/dd""（""ddd""）"""
     v = W(8).Range(VisitDateCell).Value2
     If IsEmpty(v) Then Exit Function
     If Not IsError(v) Then
@@ -904,7 +1021,7 @@ Private Sub SearchNext(ByVal apply As Boolean)
     Dim slots As Variant, start As Double, finish As Double, best As Double, why As String
     Dim saved As Boolean, found As Boolean
     ClearNext
-    Application.CalculateFull
+    Application.Calculate
     If W(1).Range("L6").Value2 = "" Then Err.Raise 5, , "対象者を選択してください。"
     why = W(1).Range("L7").Value2
     If Len(why) > 0 Then SetNext why: Exit Sub
@@ -918,7 +1035,7 @@ Private Sub SearchNext(ByVal apply As Boolean)
     End If
     For d = firstDay To Application.Min(firstDay + 29, CLng(W(1).Range("U6").Value2))
         W(8).Range(VisitDateCell).Value2 = d
-        Application.CalculateFull
+        Application.Calculate
         slots = W(1).Range("A40:F239").Value2
         best = 2
         For r = 1 To UBound(slots, 1)
@@ -931,7 +1048,7 @@ Private Sub SearchNext(ByVal apply As Boolean)
         Next
         If best < 2 Then
             W(8).Range(SlotCell).Value2 = W(8).Range("W" & (39 + bestRow)).Value2
-            Application.CalculateFull
+            Application.Calculate
             If W(1).Range("B11").Value2 = "可能" Then
                 W(1).Range("P5").Value2 = d
                 W(1).Range("Q5").Value2 = start
@@ -948,7 +1065,7 @@ Restore:
     If saved And (Not found Or Not apply) Then
         W(8).Range(VisitDateCell).Formula = originalDate
         W(8).Range(SlotCell).Formula = originalSlot
-        Application.CalculateFull
+        Application.Calculate
     End If
     Exit Sub
 Failed:
@@ -1105,7 +1222,7 @@ Public Sub BackupNow()
     If MoveFileExW(StrPtr(tmp), StrPtr(root & "\面会予定_最新.xlsx"), 9) = 0 Then Err.Raise 5, , "Backup replace failed."
     PruneDaily root & "\daily"
     Application.DisplayAlerts = oldAlerts
-    W(8).Range("B24").Value2 = "バックアップ更新: " & Format$(Now, "mm/dd hh:nn")
+    W(8).Range("C2").Value2 = "最終出力 " & Format$(Now, "mm/dd hh:nn")
     ReleaseDbLock
     Exit Sub
 Failed:
@@ -1115,7 +1232,7 @@ Failed:
     If Not b Is Nothing Then b.Close False
     If Len(tmp) > 0 Then Kill tmp
     Application.DisplayAlerts = oldAlerts
-    W(8).Range("B24").Value2 = "バックアップ更新失敗（CSVとは別）"
+    W(8).Range("C2").Value2 = "バックアップ更新失敗"
     MsgBox "バックアップ更新失敗。直前のCSV保存結果とは別です: " & reason, vbExclamation
 End Sub
 
@@ -1228,7 +1345,7 @@ Private Sub ReleaseDbLock()
 End Sub
 Private Sub ClearChange()
     W(8).Range(ChangeIdCell).Value2 = 0
-    W(8).Range("C25").Value2 = ""
+    W(8).Range("X6").Value2 = ""
 End Sub
 Public Sub StartChange()
     Dim rid As Long, hit As Variant, r As Long
@@ -1244,7 +1361,7 @@ Public Sub StartChange()
     If W(5).Cells(r, 2).Value2 <> W(1).Range("L6").Value2 Or W(5).Cells(r, 10).Value2 <> "予約済み" Or W(5).Cells(r, 4).Value2 < CDbl(Date) Then Err.Raise 5, , "未来予約を選択してください。"
     autoBusy = True
     W(8).Range(ChangeIdCell).Value2 = rid
-    W(8).Range("C25").Value2 = "変更前 " & Format(W(5).Cells(r, 4), "mm/dd") & " " & Format(W(5).Cells(r, 5), "hh:mm") & "～" & Format(W(5).Cells(r, 6), "hh:mm") & " " & W(5).Cells(r, 8) & " " & W(5).Cells(r, 9) & "名"
+    W(8).Range("X6").Value2 = "変更前 " & Format(W(5).Cells(r, 4), "mm/dd") & " " & Format(W(5).Cells(r, 5), "hh:mm") & "～" & Format(W(5).Cells(r, 6), "hh:mm") & " " & W(5).Cells(r, 8) & " " & W(5).Cells(r, 9) & "名"
     ClearDraft
     W(8).Range(VisitDateCell).Value2 = W(5).Cells(r, 4).Value2
     RefreshNext

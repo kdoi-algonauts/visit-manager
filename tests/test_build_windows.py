@@ -89,7 +89,8 @@ class CalendarExcelTests(unittest.TestCase):
                 for addr in addresses.split():
                     c=xml.find('.//{*}c[@r="'+addr+'"]')
                     num=styles.find('{*}cellXfs')[int(c.get('s',0))].get('numFmtId')
-                    self.assertEqual(formats.get(num),'yyyy-mm-dd',(sheet,addr))
+                    expected = '[$-411]yyyy/mm/dd"（"ddd"）"' if (sheet,addr)==(1,'B15') else 'yyyy-mm-dd'
+                    self.assertEqual(formats.get(num),expected,(sheet,addr))
 
     def test_pending_key_and_note_alignment(self):
         import json
