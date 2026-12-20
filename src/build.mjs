@@ -299,8 +299,7 @@ ui.getRange('A38:K38').format.fill=light;
 
 // The visible reception sheet owns all user input; the former search sheet is
 // a hidden calculation engine. No duplicated business decision formulas.
-setup(guide,[25,17,17,17,17,17],30);
-guide.getRange('A1:F30').format.rowHeight=23;
+setup(guide,[26,19,19,19,19,19],228);
 function panel(addr,label,{fill='#F2F5F6',ink=dark,bold=false,size=11,border=false,align='left'}={}){
  const rr=guide.getRange(addr);if(addr.includes(':'))rr.merge();rr.values=[[label]];
  rr.format={fill,font:{name:'Arial',size,bold,color:ink},horizontalAlignment:align,verticalAlignment:'center',wrapText:true};
@@ -316,16 +315,12 @@ const show=a=>'=IF('+e(a)+'="","",'+e(a)+')';
 panel('C2:D2','未出力',{fill:light,align:'center'});
 panel('A2:B2','面会受付',{fill:'#FFFFFF',bold:true,size:18});
 out('E2:F2','="'+version+'  /  "&'+e('B3'));
-guide.getRange('A2:F2').format.rowHeight=32;
 cell(guide,'X4',0);
 for(const [a,t] of [['A3','全員の月間予定'],['B3','入居者管理'],['C3','日時管理'],['D3','制約設定'],['E3','予約一覧'],['F3','DB再読込']])link(a,t);
-guide.getRange('A3:F3').format.rowHeight=25;
 label('A4','氏名検索');
 field('B4:F4','山田');
-guide.getRange('A4:F4').format.rowHeight=34;
 label('A5','検索結果');
 out('B5:F5','=IF(B4="","漢字・カタカナ・ローマ字を入力（空白でAND）→ Enter",IF('+e('L6')+'="",IF($G$12<>"","検索語は8語まで",IF('+e('D4')+'=0,"該当者なし",'+e('D4')+'&"名該当。下の候補から選択（全候補は氏名欄の▼）")),'+e('D6')+'&"　/　"&'+e('F6')+'&"　/　"&'+e('H6')+'))'.replace(/\n/g,''));
-guide.getRange('A5:F5').format.rowHeight=28;
 label('A6','既存予約');
 out('B6:D6','=IF('+e('L6')+'="","",IF('+e('B7')+'=0,"今後の予約なし",TEXT('+e('G17')+',"m/d")&" "&TEXT('+e('H17')+',"hh:mm")&"～"&TEXT('+e('I17')+',"hh:mm")&IF('+e('B7')+'>1," 他 "&('+e('B7')+'-1)&" 件","")))');
 link('E6:F6','対象者の予定');
@@ -333,13 +328,11 @@ label('A7','受付判定');
 out('B7:F7','=IF(V5=0,"",IF('+e('L7')+'="過去未確定あり","過去の面会の実績が未確定です。「本日の予定」で済または来訪なしを記録してください",IF($X$4>0,"予約変更中（元の予約は確定まで維持）",IF(V7=1,IF(V8=1,"新規予約受付可能（看取り）","新規予約受付可能"),IF('+e('L7')+'="未来予約あり","予約上限です。予約を選んで変更またはキャンセルできます",IF('+e('L7')+'="対象者状態で不可","新規予約不可："&'+e('H6')+','+e('L7')+'))))))');
 guide.getRange('B7:F7').conditionalFormats.addCustom('=$V$7=1',{fill:'#D9F0DC',font:{bold:true,color:'#17602B'}});
 guide.getRange('B7:F7').conditionalFormats.addCustom('=AND($V$5=1,$V$7=0)',{fill:'#FCE9E7',font:{bold:true,color:'#A12820'}});
-guide.getRange('A7:F7').format.rowHeight=30;
 band('A8:F8','既存予約の変更・キャンセル');
 label('A9','予約日時');field('B9:F9');
 out('B10:F10','=IF(X4>0,X6,"")');
 panel('B11:C11','');
 panel('D11:F11','');
-guide.getRange('A11:F11').format.rowHeight=32;
 label('A12','面会実績');
 out('B12:F12','=IF('+e('L6')+'="","",IF('+e('D7')+'="","最終面会なし","最終面会 "&TEXT('+e('D7')+',"yyyy-mm-dd"))&IF('+e('F7')+'>0,"　過去未確定 "&'+e('F7')+'&" 件",""))');
 label('A13','予約可能期間');
@@ -350,11 +343,9 @@ out('B13:C13','=IF(X5,'+dateWithDay(earliest)+'&IF('+earliest+'='+deadline+'," �
 out('D13','=IF(AND(X5,'+earliest+'<>'+deadline+'),"～","")');
 guide.getRange('D13').format.horizontalAlignment='center';
 out('E13:F13','=IF(D13="","",'+e('U7')+')');
-guide.getRange('A13:F13').format.rowHeight=30;
 band('A14:F14','予約');f(guide,'A14','=IF(X4>0,"変更後の内容","新規予約")');
 for(const [r,t,v] of [[15,'希望日',serial('2026-12-20')],[16,'希望時間枠','10:30～11:00'],[17,'開始時刻（看取り）',time('10:30')],[18,'終了時刻（看取り）',time('11:00')],[20,'続柄',rel[0]],[21,'人数',2]]){
  label('A'+r,t);field('B'+r+':F'+r,v);
- guide.getRange('A'+r+':F'+r).format.rowHeight=25;
 }
 guide.getRange('B13').setNumberFormat('yyyy-mm-dd');guide.getRange('B15').setNumberFormat('[$-411]yyyy/mm/dd"（"ddd"）"');guide.getRange('B17:B18').setNumberFormat('[h]:mm');
 label('A19','日時判定');
@@ -367,11 +358,14 @@ f(guide,'A21','=IFERROR("人数（最大"&'+limitFormula+'&"名）","人数")');
 label('A22','予約判定');
 out('B22:F22','=IF(V9=0,"",IF(V10=1,IF(X4>0,"変更可能","登録可能"),IF(X7,"人数を1～"&'+limitFormula+'&"名で入力してください","続柄をリストから選んでください")))');
 guide.getRange('B22:F22').conditionalFormats.addCustom('=$V$10=1',{fill:'#D9F0DC',font:{bold:true,color:'#17602B'}});
-guide.getRange('A19:F23').format.rowHeight=27;
 panel('B23:C23','');panel('D23:F23','');
 band('A27:F27','希望日の時間枠と受付状況');
 guide.getRange('A28:F28').values=[['時間枠','予約組数','定員（組）','残り（組）','判定','']];
 header(guide,'A28:F28');
+// Set this after the header helper so the entire reception grid uses one height.
+guide.getRange('A1:F228').format.rowHeight=32;
+guide.getRange('A29:F228').format.wrapText=true;
+guide.getRange('A28:E228').format.horizontalAlignment='center';
 for(let i=0;i<200;i++){
  const r=29+i,t=40+i;
  f(guide,'A'+r,'=IF(V11=1,W'+t+',"")');

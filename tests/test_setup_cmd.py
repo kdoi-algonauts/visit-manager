@@ -37,9 +37,9 @@ class SetupCmdTests(unittest.TestCase):
         self.assertLess(self.ps.index("Ask-YesNo '始めますか？' $true"),self.ps.index("Invoke-WebRequest"))
         self.assertIn("-Start $start",self.ps)
         self.assertIn("if errorlevel 2 goto cancelled",self.batch)
-        # In use through 面会管理を起動.cmd: stop before the first question.
+        # In use through start.cmd: stop before the first question.
         self.assertLess(self.ps.index("'利用状況.txt'"),self.ps.index('Ask-YesNo ("最新版'))
-        self.assertIn("「面会管理を起動.cmd」をダブルクリック",self.batch)
+        self.assertIn("「start.cmd」をダブルクリック",self.batch)
 
     def test_braces_balance(self):
         code=re.sub(r"'[^'\r\n]*'|\"[^\"\r\n]*\"","",self.ps)

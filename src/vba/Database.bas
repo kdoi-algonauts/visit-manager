@@ -717,7 +717,12 @@ Failed:
         MsgBox Err.Description, vbExclamation
     End If
 End Sub
-Public Sub ShowGuide(): W(8).Activate: End Sub
+Public Sub ShowGuide()
+    W(8).Activate
+    W(8).Range("B4").Select
+    ActiveWindow.ScrollRow = 1
+    ActiveWindow.ScrollColumn = 1
+End Sub
 Public Sub ShowAllCalendar()
     On Error GoTo Failed
     If loaded Then
@@ -1063,8 +1068,8 @@ Private Sub PositionButton(ByVal name As String, ByVal addr As String, ByVal sho
     btn.Placement = xlFreeFloating
     btn.Visible = IIf(shown, msoTrue, msoFalse)
     If shown Then
-        btn.Left = rng.Left + 1: btn.Top = rng.Top + 1
-        btn.Width = rng.Width - 2: btn.Height = rng.Height - 2
+        btn.Left = rng.Left + 2: btn.Top = rng.Top + 2
+        btn.Width = rng.Width - 4: btn.Height = rng.Height - 4
     End If
 End Sub
 

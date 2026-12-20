@@ -112,6 +112,17 @@ class CalendarExcelTests(unittest.TestCase):
 
 
 class ReceptionExcelTests(unittest.TestCase):
+    def test_reception_grid_and_open(self):
+        with zipfile.ZipFile(ROOT/'dist'/'面会管理_template.xlsx') as z:
+            sheet = ET.fromstring(z.read('xl/worksheets/sheet1.xml'))
+        heights = {int(row.get('r')):row.get('ht') for row in sheet.findall('.//{*}row')}
+        self.assertEqual({heights[i] for i in range(1,229)}, {'32'})
+        ps = (ROOT/'src/build-windows.ps1').read_text(encoding='utf-8-sig')
+        startup = ps.split("Private Sub Workbook_Open()",1)[1].split("End Sub",1)[0]
+        self.assertIn("ShowGuide", startup)
+        self.assertNotIn("ShowToday", startup)
+        self.assertLess(ps.index(".RowHeight = 32"), ps.index("function Add-Button"))
+
     def test_picker_sources_match_template(self):
         vb = (ROOT/'src/vba/Database.bas').read_text()
         constants = dict(re.findall(r'Private Const (\w+) As String = "(B\d+)"', vb))

@@ -4,7 +4,7 @@ import json, os, re, shutil, subprocess, tempfile, time, zipfile
 from pathlib import Path
 from xml.etree import ElementTree as ET
 import uno
-from lo_adapter import SHEET_NAMES, QUICK_CHOICES
+from lo_adapter import SHEET_NAMES, QUICK_CHOICES, place_reception_button
 ROOT=Path(__file__).resolve().parent.parent
 OUT=ROOT/"面会管理.ods"
 def prop(k,v):
@@ -71,6 +71,11 @@ def configure(d):
     for a in "L4 M4 N4 L5 M5 N5 O4 P5 Q5 R5".split(): sh[0].getCellRangeByName(a).String=""
     for a in "B4 B9 B16 B17 B18 B20 B21".split(): sh[7].getCellRangeByName(a).String=""
     sh[7].getCellRangeByName("B15").String=""
+    # 32 pt at 1/100 mm resolution; establish all row positions before anchoring.
+    grid=sh[7].getCellRangeByName("A1:F228")
+    grid.Rows.Height=1129
+    grid.VertJustify=uno.Enum("com.sun.star.table.CellVertJustify","CENTER")
+    for span in ("A3:F3","E6:F6"):sh[7].getCellRangeByName(span).clearContents(23)
     def button(i,a,label,fn):
         s=sh[i];page=s.DrawPage;forms=page.Forms
         if not forms.hasByName("VisitControls"):
@@ -80,7 +85,13 @@ def configure(d):
         model.Name=fn;model.Label=label
         n=form.Count;form.insertByIndex(n,model)
         shape=d.createInstance("com.sun.star.drawing.ControlShape");shape.Control=model
-        rng=s.getCellRangeByName(a);shape.Position=rng.Position;shape.Size=rng.Size
+        rng=s.getCellRangeByName(a)
+        if i==7:
+            model.FontHeight=10
+            model.MultiLine=True
+            place_reception_button(shape,rng)
+        else:
+            shape.Position=rng.Position;shape.Size=rng.Size
         page.add(shape)
         ev=uno.createUnoStruct("com.sun.star.script.ScriptEventDescriptor")
         ev.ListenerType="com.sun.star.awt.XActionListener";ev.EventMethod="actionPerformed"
@@ -157,7 +168,6 @@ def configure(d):
     try:
         uno.invoke(d.Events,"replaceByName",("OnPrepareUnload",uno.Any("[]com.sun.star.beans.PropertyValue",(prop("EventType","Script"),prop("Script",uri("close_app"))))))
     except Exception as exc:print("Warning: close backup event unavailable; save-time export remains enabled:",exc)
-    for r in (0,23,24,25):sh[7].Rows.getByIndex(r).Height=700
     button(7,"E1:F1","バックアップ出力","manual_backup")
     button(7,"B11:C11","予約を変更","start_change")
     for fn,addr in QUICK_CHOICES.items():button(7,addr,"",fn)

@@ -131,6 +131,31 @@ class JudgmentTests(unittest.TestCase):
         self.doc.calculateAll()
         return self.cell(0, "B11").String
 
+    def test_reception_geometry(self):
+        from unittest.mock import patch
+        sheet = self.doc.Sheets.getByName("受付")
+        self.assertEqual(sheet.getCellRangeByName("A1:F228").Rows.Height, 1129)
+        def check_controls():
+            self.a.refresh_ui()
+            for i in range(sheet.DrawPage.Count):
+                obj = sheet.DrawPage.getByIndex(i)
+                if not obj.Control.EnableVisible:
+                    continue
+                # Every visible control stays inside one visible row, including after folding.
+                self.assertGreater(obj.Size.Height, 900, obj.Control.Name)
+                self.assertLessEqual(obj.Size.Height + obj.Position.Y % 1129, 1080, obj.Control.Name)
+                self.assertGreaterEqual(obj.Position.Y % 1129, 45, obj.Control.Name)
+        with patch.object(self.a, "doc", return_value=self.doc):
+            self.cell(7, "B4").String = "郎"
+            self.doc.calculateAll()
+            check_controls()
+            self.assertTrue(sheet.Rows.getByIndex(23).IsVisible)
+            self.decide("1", 3)
+            check_controls()
+            self.assertFalse(sheet.Rows.getByIndex(23).IsVisible)
+            self.assertEqual(self.cell(7, "A29").String, "10:30～11:00")
+            self.assertEqual(self.cell(7, "A30").String, "11:00～11:30")
+
     def test_available(self):
         self.assertEqual(self.decide("1", 3), "可能")
 

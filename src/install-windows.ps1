@@ -62,10 +62,18 @@ try {
     $next = Join-Path $stage $book
     [IO.File]::Copy($built,$next)
     [void][IO.Directory]::CreateDirectory((Join-Path $Destination 'src'))
-    foreach ($file in 'src/launch-windows.ps1','面会管理を起動.cmd') {
+    foreach ($file in 'src/launch-windows.ps1','start.cmd') {
         $copy = Join-Path $stage ([IO.Path]::GetFileName($file))
         $installed = Join-Path $Destination $file
         [IO.File]::Copy((Join-Path $root $file),$copy)
+        if ($file -eq 'start.cmd' -and ![IO.File]::Exists($installed)) {
+            $oldName = Join-Path $Destination '面会管理を起動.cmd'
+            if ([IO.File]::Exists($oldName) -and
+                [IO.File]::ReadAllText($oldName) -ceq [IO.File]::ReadAllText($copy)) {
+                [IO.File]::Move($oldName,$installed)
+                continue
+            }
+        }
         if ([IO.File]::Exists($installed)) {
             [IO.File]::Replace($copy,$installed,(Join-Path $stage ([IO.Path]::GetRandomFileName())))
         } else {

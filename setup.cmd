@@ -12,7 +12,11 @@ echo 面会管理のセットアップを始めます。使っている人全員
  "$s=[IO.File]::ReadAllText($env:VISIT_SETUP,[Text.Encoding]::UTF8); Invoke-Expression $s.Substring($s.IndexOf('#'+'#POWERSHELL'))"
 if errorlevel 2 goto cancelled
 if errorlevel 1 goto failed
-echo 完了しました。「面会管理を起動.cmd」をダブルクリックしてください。
+if exist "%~dp0start.cmd" (
+    echo 完了しました。「start.cmd」をダブルクリックしてください。
+) else (
+    echo 完了しました。インストールした版の起動ファイルを開いてください。
+)
 pause
 exit /b 0
 :cancelled
@@ -67,7 +71,7 @@ try {
     [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
     $current = ''
     if (Test-Path -LiteralPath $marker) { $current = (Get-Content -LiteralPath $marker -Raw -Encoding UTF8).Trim() }
-    # Someone has 面会管理 open through 面会管理を起動.cmd: say so before asking anything.
+    # Someone has 面会管理 open through start.cmd: say so before asking anything.
     $status = Join-Path $dest '利用状況.txt'
     if (Test-Path -LiteralPath $status) {
         Write-Host ''

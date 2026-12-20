@@ -13,7 +13,26 @@ function Assert-Picker($field, $count) {
         if ([string]::IsNullOrEmpty($cell.Value2)) { throw "$field empty choice at $($cell.Address())" }
     }
 }
+function Assert-Layout {
+    $height = $guide.Range('A1').Height
+    if ([math]::Abs($height - 32) -gt 1) { throw "Unexpected reception row height $height" }
+    foreach ($shape in $guide.Shapes) {
+        if (!$shape.Visible) { continue }
+        $row = $shape.TopLeftCell
+        if ($row.EntireRow.Hidden -or $shape.Top -lt $row.Top -or
+            $shape.Top + $shape.Height -gt $row.Top + $row.Height + 0.5 -or
+            $shape.Height -lt $height - 6) { throw "Button outside its row: $($shape.Name)" }
+    }
+    foreach ($addr in 'B9','B15','B16','A29','A30','A31','E29','E30','E31') {
+        $cell = $guide.Range($addr)
+        if ($cell.EntireRow.Hidden) { continue }
+        if ($cell.Text -match '^#+$' -or [math]::Abs($cell.Height - $height) -gt 1) {
+            throw "Clipped cell or uneven row: $addr"
+        }
+    }
+}
 function Invoke-Button($key) {
+    Assert-Layout
     $shape = $guide.Shapes.Item($key)
     if (!$shape.Visible -or $shape.Height -lt 10 -or $shape.Width -lt 50 -or
         $shape.TopLeftCell.EntireRow.Hidden -or $shape.OnAction -notlike "*$key") {
@@ -53,7 +72,8 @@ try {
     $guide = $book.Worksheets.Item('受付')
     $engine = $book.Worksheets.Item('氏名検索')
     if ($engine.Range('B3').Value2 -ne 'READY') { throw 'Workbook_Open failed. Check Excel macro policy.' }
-    $guide.Activate()
+    if ($book.ActiveSheet.Name -ne '受付') { throw 'Startup sheet is not reception' }
+    Assert-Layout
     foreach ($key in 'ChooseFourth','ChooseThird') {
         $guide.Range('B4').Value2 = '山'
         Assert-Picker B4 4
@@ -74,6 +94,8 @@ try {
     if ($engine.Range('L6').Value2 -ne 1) { throw 'Wrong first resident' }
     $guide.Range('B15').Value2 = [datetime]::Today.AddDays(1).ToOADate()
     Assert-Picker B16 3
+    Assert-Layout
+    if ($guide.Range('A31').Text -ne '13:00～13:30') { throw 'Time slot display is incomplete' }
     $guide.Range('B16').Value2 = '13:00～13:30'
     if (!$guide.Range('B16').Validation.Value -or
         [math]::Abs([double]$engine.Range('D10').Value2 - 13/24) -gt 0.000001 -or
@@ -84,6 +106,7 @@ try {
     Assert-Picker B21 3
     $guide.Range('B20').Value2 = '子'
     $guide.Range('B21').Value2 = [double]2
+    Assert-Layout
     if (!$guide.Shapes.Item('RegisterVisit').Visible) { throw 'Confirmation hidden' }
     $guide.Range('B15').Value2 = [datetime]::Today.AddDays(2).ToOADate()
     Assert-Picker B16 2

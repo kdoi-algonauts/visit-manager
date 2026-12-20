@@ -86,7 +86,7 @@ class LauncherTests(unittest.TestCase):
 
 class LauncherFileTests(unittest.TestCase):
     def test_cmd_runs_from_any_share(self):
-        cmd = (ROOT / '面会管理を起動.cmd').read_bytes()
+        cmd = (ROOT / 'start.cmd').read_bytes()
         self.assertIn(b'-ExecutionPolicy Bypass', cmd)
         self.assertNotIn(b'\n', cmd.replace(b'\r\n', b''))
 

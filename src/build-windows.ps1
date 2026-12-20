@@ -15,7 +15,7 @@ try {
     $module = $project.VBComponents.Add(1)
     $module.Name = 'Database'
     $module.CodeModule.AddFromString([IO.File]::ReadAllText((Join-Path $PSScriptRoot 'vba\Database.bas'), [Text.Encoding]::UTF8))
-    $project.VBComponents.Item($book.CodeName).CodeModule.AddFromString("Private Sub Workbook_Open()`r`n    ShowGuide`r`n    LoadAll`r`n    If Worksheets.Item(`"氏名検索`").Range(`"B3`").Value2 = `"READY`" Then ShowToday`r`nEnd Sub`r`nPrivate Sub Workbook_BeforeClose(Cancel As Boolean)`r`n    BackupNow`r`n    CancelScheduledBackup`r`nEnd Sub`r`nPrivate Sub Workbook_SheetSelectionChange(ByVal Sh As Object, ByVal Target As Range)`r`n    If Sh.Name = `"月間カレンダー`" Then CalendarSelection Target`r`nEnd Sub`r`nPrivate Sub Workbook_SheetActivate(ByVal Sh As Object)`r`n    If Sh.Name = `"月間カレンダー`" Then RefreshCalendarNotes`r`nEnd Sub`r`nPrivate Sub Workbook_SheetBeforeDoubleClick(ByVal Sh As Object, ByVal Target As Range, Cancel As Boolean)`r`n    If Sh.Name = `"本日の予定`" And Target.CountLarge = 1 And Target.Row >= 8 And (Target.Column = 10 Or Target.Column = 11) Then`r`n        Cancel = True`r`n        TodayChoose Target.Row, Target.Column`r`n    End If`r`nEnd Sub`r`nPrivate Sub Workbook_SheetChange(ByVal Sh As Object, ByVal Target As Range)`r`n    If Sh.Name = `"受付`" Then`r`n        If Not Intersect(Target, Sh.Range(`"B4:F23`")) Is Nothing Then HomeChanged`r`n    ElseIf Sh.Name = `"月間カレンダー`" Then`r`n        If Not Intersect(Target, Sh.Range(`"B3`")) Is Nothing Then CalendarChanged`r`n    End If`r`nEnd Sub")
+    $project.VBComponents.Item($book.CodeName).CodeModule.AddFromString("Private Sub Workbook_Open()`r`n    ShowGuide`r`n    LoadAll`r`n    ShowGuide`r`nEnd Sub`r`nPrivate Sub Workbook_BeforeClose(Cancel As Boolean)`r`n    BackupNow`r`n    CancelScheduledBackup`r`nEnd Sub`r`nPrivate Sub Workbook_SheetSelectionChange(ByVal Sh As Object, ByVal Target As Range)`r`n    If Sh.Name = `"月間カレンダー`" Then CalendarSelection Target`r`nEnd Sub`r`nPrivate Sub Workbook_SheetActivate(ByVal Sh As Object)`r`n    If Sh.Name = `"月間カレンダー`" Then RefreshCalendarNotes`r`nEnd Sub`r`nPrivate Sub Workbook_SheetBeforeDoubleClick(ByVal Sh As Object, ByVal Target As Range, Cancel As Boolean)`r`n    If Sh.Name = `"本日の予定`" And Target.CountLarge = 1 And Target.Row >= 8 And (Target.Column = 10 Or Target.Column = 11) Then`r`n        Cancel = True`r`n        TodayChoose Target.Row, Target.Column`r`n    End If`r`nEnd Sub`r`nPrivate Sub Workbook_SheetChange(ByVal Sh As Object, ByVal Target As Range)`r`n    If Sh.Name = `"受付`" Then`r`n        If Not Intersect(Target, Sh.Range(`"B4:F23`")) Is Nothing Then HomeChanged`r`n    ElseIf Sh.Name = `"月間カレンダー`" Then`r`n        If Not Intersect(Target, Sh.Range(`"B3`")) Is Nothing Then CalendarChanged`r`n    End If`r`nEnd Sub")
     $homeSheet = $book.Worksheets.Item('氏名検索')
     $people = $book.Worksheets.Item('入居者管理')
     $schedule = $book.Worksheets.Item('日時管理')
@@ -57,9 +57,18 @@ try {
     $homeSheet.Range('L4:N4,L5:N5,O4,P5:R5').ClearContents()
     $guide.Range('B4:F4,B9:F9,B16:F18,B20:F21').ClearContents()
     $guide.Range('B15:F15').ClearContents()
+    # Finalize geometry before adding any controls (including the toolbar).
+    $guide.Range('A1:F228').RowHeight = 32
+    $guide.Range('A:A').ColumnWidth = 26
+    $guide.Range('B:F').ColumnWidth = 19
+    $guide.Range('A1:F228').VerticalAlignment = -4108
+    $guide.Range('A29:F228').WrapText = $true
+    $guide.Range('A3:F3,E6:F6').ClearContents()
     function Add-Button($sheet, $address, $caption, $action) {
         $range = $sheet.Range($address)
-        $btn = $sheet.Buttons().Add($range.Left + 1, $range.Top + 1, $range.Width - 2, $range.Height - 2)
+        $gap = if ($sheet.Name -eq '受付') { 2 } else { 1 }
+        $btn = $sheet.Buttons().Add($range.Left + $gap, $range.Top + $gap, $range.Width - 2*$gap, $range.Height - 2*$gap)
+        if ($sheet.Name -eq '受付') { $btn.Font.Size = 10 }
         $btn.Caption = $caption; $btn.OnAction = $action; $btn.Name = $action
         $btn.Placement = 1
         if ($sheet.Name -eq '受付' -and $range.Row -ge 6) {
@@ -150,7 +159,6 @@ try {
     foreach($entry in @(@($guide,'B9'),@($guide,'B16'),@($guide,'B20'),@($guide,'B21'),@($people,'E8:E507'),@($people,'F8:F507'),@($schedule,'C8:C207'),@($schedule,'F8:F207'),@($schedule,'G8:G207'))) {
         $entry[0].Range($entry[1]).Validation.ShowError = $true
     }
-    $guide.Range("A1:F1,A24:F26").RowHeight = 26
     Add-Button $guide "E1:F1" "バックアップ出力" "BackupNow"
     Add-Button $guide "B11:C11" "予約を変更" "StartChange"
     Add-Button $guide "A24:C24" "" "ChooseFirst"
