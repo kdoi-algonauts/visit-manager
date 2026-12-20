@@ -27,7 +27,7 @@ STATUS_COL = HEADERS[0].index("status")
 LIMITS = (500, 200, 13, 3000)
 RESIDENT = {'alive': '通常', 'end_of_life': '看取り', 'hospitalized': '入院中', 'discharged': '退所済み', 'deceased': '死亡'}
 VISIT = {'booked': '予約済み', 'completed': '実施済み', 'cancelled': '取消', 'no_show': '来訪なし'}
-RECEPTION = {'VisitDateCell': 'B15', 'SlotCell': 'B16', 'StartCell': 'B17', 'EndCell': 'B18', 'RelationCell': 'B20', 'VisitorsCell': 'B21', 'BookingCell': 'B9', 'ActionCell': 'B10', 'ChangeIdCell': 'X4'}
+RECEPTION = {'VisitDateCell': 'B15', 'SlotCell': 'B16', 'StartCell': 'B17', 'EndCell': 'B18', 'RelationCell': 'B20', 'VisitorsCell': 'B21', 'BookingCell': 'B9', 'ChangeIdCell': 'X4'}
 EPOCH = date(1899,12,30)
 AFF = ("従来","ユニット")
 
@@ -41,7 +41,7 @@ def cell(n, a):
     return sheet(n).getCellRangeByName(a)
 
 def input_cell(a):
-    return cell(7, {"B10":RECEPTION["VisitDateCell"], "SLOT":RECEPTION["SlotCell"], "D10":RECEPTION["StartCell"], "F10":RECEPTION["EndCell"], "H10":RECEPTION["RelationCell"], "J10":RECEPTION["VisitorsCell"], "B13":RECEPTION["BookingCell"], "D13":RECEPTION["ActionCell"]}.get(a,a))
+    return cell(7, {"B10":RECEPTION["VisitDateCell"], "SLOT":RECEPTION["SlotCell"], "D10":RECEPTION["StartCell"], "F10":RECEPTION["EndCell"], "H10":RECEPTION["RelationCell"], "J10":RECEPTION["VisitorsCell"], "B13":RECEPTION["BookingCell"]}.get(a,a))
 
 def db_path(i):
     url = doc().URL
@@ -402,7 +402,7 @@ def confirm(message):
 
 # The spreadsheet owns all decision flags; this mapping only controls layout.
 UI_GROUPS=(("V5",6,7),("V6",8,11),("V5",12,12),("V7",13,15),("V11",16,16),("V8",17,18),("V7",19,19),("V9",20,22),("V10",23,23))
-UI_BUTTONS={"calendar_view":("V5","E6:F6"),"update_visit":("V6","D11:F11"),"start_change":("V6","B11:C11"),"register_visit":("V10","B23:F23")}
+UI_BUTTONS={"calendar_view":("V5","E6:F6"),"cancel_visit":("V6","D11:F11"),"start_change":("V6","B11:C11"),"register_visit":("V10","B23:F23")}
 
 QUICK_CHOICES={"choose_first":"A24:C24","choose_second":"D24:F24",
                "choose_third":"A25:C25","choose_fourth":"D25:F25"}
@@ -429,7 +429,10 @@ def refresh_ui():
     for flag,first,last in UI_GROUPS:
         for row in range(first-1,last):
             obj=s.Rows.getByIndex(row)
-            visible=flags[flag] and not (changing and row in (8,9))
+            visible=flags[flag]
+            if row in (8,10):visible=visible and not changing
+            if row==9:visible=changing
+            if row==22:visible=visible or changing
             if obj.IsVisible!=visible:obj.IsVisible=visible
     # Calc form controls may not automatically follow hidden rows. Position
     # visible controls using their current cell bounds; collapse and disable
@@ -446,13 +449,16 @@ def refresh_ui():
         elif model.Name in UI_BUTTONS:
             flag,addr=UI_BUTTONS[model.Name];shown=flags[flag]
         else:continue
-        rng=s.getCellRangeByName(addr)
-        if model.Name=="register_visit":model.Label="変更を確定" if changing else "予約を確定"
-        if model.Name=="update_visit":shown=shown and not changing
+        if model.Name=="register_visit":
+            model.Label="変更を確定" if changing else "予約を確定"
+            if changing:addr="B23:C23";shown=True
+        if model.Name=="cancel_visit":shown=shown and not changing
         if model.Name=="start_change":
             model.Label="変更をやめる" if changing else "予約を変更"
-            shown=shown and (changing or cell(0,"B7").Value>0)
-        model.Enabled=shown
+            if changing:addr="D23:F23";shown=True
+            else:shown=shown and cell(0,"B7").Value>0
+        rng=s.getCellRangeByName(addr)
+        model.Enabled=shown and (model.Name!="register_visit" or flags["V10"])
         try:
             props=shape.getPropertySetInfo()
             if props.hasPropertyByName("Visible"):shape.setPropertyValue("Visible",shown)
@@ -648,7 +654,8 @@ def change_visit_status(rid,target,resident=None,correction=False):
             raise ValueError("対象者・予約状態を確認してください。")
         if not status_transition(r,target,datetime.now(),correction):return False
         if not (correction and r[9]=="予約済み" and target=="実施済み"):
-            if not confirm(f"{r[2]} / {(EPOCH+timedelta(days=r[3])).isoformat()} {fmt_time(r[4])} を {target} に変更しますか？"):return False
+            question="の予約をキャンセルしますか？" if target=="取消" else f"を {target} に変更しますか？"
+            if not confirm(f"{r[2]} / {(EPOCH+timedelta(days=r[3])).isoformat()} {fmt_time(r[4])}～{fmt_time(r[5])} {question}"):return False
         stamp=datetime.now().isoformat(timespec="seconds") if target in ("実施済み","来訪なし") else ""
         updated=list(rows)
         updated[pos]=r[:9]+(target,r[10],stamp)
@@ -657,12 +664,12 @@ def change_visit_status(rid,target,resident=None,correction=False):
     raise ValueError("予約ID不明")
 
 @action
-def update_visit(*args):
+def cancel_visit(*args):
     guard();ensure_saved();calc();guard_selection()
-    if cell(7,RECEPTION["ChangeIdCell"]).Value:raise ValueError("変更を中止してから状態を更新してください。")
-    rid=positive(cell(0,"B13").Value);resident=positive(cell(0,"L6").Value);target=cell(0,"D13").String
-    if not change_visit_status(rid,target,resident):return
-    clear_change();input_cell("B13").String="";input_cell("D13").String="取消";clear_draft();refresh_next();notify("予約状態更新完了")
+    if cell(7,RECEPTION["ChangeIdCell"]).Value:raise ValueError("先に「変更をやめる」を押してください。")
+    rid=positive(cell(0,"B13").Value);resident=positive(cell(0,"L6").Value)
+    if not change_visit_status(rid,"取消",resident):return
+    clear_change();input_cell("B13").String="";clear_draft();refresh_next();notify("予約をキャンセルしました。")
 
 def clear_next():
     for a in ("L5","M5","N5","P5","Q5","R5"): cell(0,a).String=""
@@ -699,7 +706,6 @@ def reset_name_input():
     clear_change()
     # Discard the previous person's draft.
     input_cell("B13").String=""
-    input_cell("D13").String="取消"
     clear_draft()
     input_cell("B10").String=""
     cell(0,"O4").String=input_cell("B4").String
@@ -1074,4 +1080,4 @@ def start_change(*args):
 @action
 def manual_backup(*args):backup_now()
 
-g_exportedScripts=(choose_first,choose_second,choose_third,choose_fourth,refresh_calendar_notes,manual_backup,start_change,today_view,today_completed,today_pending,today_no_show,today_double_click,close_app,open_app,guide,calendar_all,home_changed,calendar_previous,calendar_next,calendar_month,calendar_today,calendar_changed,load_all,save_current,add_current,register_visit,update_visit,home,people,schedule,policy,reservations,calendar_view,month_view)
+g_exportedScripts=(choose_first,choose_second,choose_third,choose_fourth,refresh_calendar_notes,manual_backup,start_change,today_view,today_completed,today_pending,today_no_show,today_double_click,close_app,open_app,guide,calendar_all,home_changed,calendar_previous,calendar_next,calendar_month,calendar_today,calendar_changed,load_all,save_current,add_current,register_visit,cancel_visit,home,people,schedule,policy,reservations,calendar_view,month_view)

@@ -21,7 +21,7 @@ class WorkflowTests(unittest.TestCase):
         self.assertTrue(visible[4]);self.assertFalse(any(visible[i] for i in range(6,24)))
     def test_booked_only_exposes_existing_reservation(self):
         visible=self.show({"V5":1,"V6":1})
-        self.assertTrue(all(visible[i] for i in range(6,13)))
+        self.assertTrue(all(visible[i] for i in (6,7,8,9,11,12)))
         self.assertFalse(any(visible[i] for i in range(13,24)))
     def test_available_only_date_until_valid(self):
         visible=self.show({"V5":1,"V7":1,"V11":1})
@@ -34,13 +34,17 @@ class WorkflowTests(unittest.TestCase):
         visible=self.show({"V5":1,"V6":1,"V7":1,"V8":1,"V9":1,"V10":1})
         self.assertTrue(visible[8] and visible[17] and visible[18] and visible[23])
         self.assertFalse(visible[16])
+    def test_editing_keeps_actions_visible_without_valid_slot(self):
+        visible=self.show({"V5":1,"V6":1,"V7":1,"X4":2})
+        self.assertTrue(visible[10] and visible[23])
+        self.assertFalse(visible[9] or visible[11])
     def test_cancel_requires_confirmation_and_refresh(self):
         rows=[(5,1,"山田太郎",50000,.5,.55,"従来","長男",2,"予約済み","","")]
-        inputs={"B13":Mock(String="12/22 11:00 (予約5)"),"D13":Mock(String="取消")}
-        engine={"X4":Mock(Value=0),"B13":Mock(Value=5),"L6":Mock(Value=1),"D13":Mock(String="取消"),"D6":Mock(String="山田太郎")}
+        inputs={"B13":Mock(String="12/22 11:00 (予約5)")}
+        engine={"X4":Mock(Value=0),"B13":Mock(Value=5),"L6":Mock(Value=1),"D6":Mock(String="山田太郎")}
         for yes in (False,True):
             with patch.object(a,"guard"),patch.object(a,"ensure_saved"),patch.object(a,"calc"),patch.object(a,"guard_selection"),patch.object(a,"cell",side_effect=lambda n,k:engine[k]),patch.object(a,"input_cell",side_effect=lambda k:inputs[k]),patch.object(a,"raw_rows",return_value=rows),patch.object(a,"confirm",return_value=yes),patch.object(a,"put") as put,patch.object(a,"write") as write,patch.object(a,"clear_change"),patch.object(a,"clear_draft"),patch.object(a,"refresh_next") as refresh,patch.object(a,"notify"):
-                a.update_visit.__wrapped__()
+                a.cancel_visit.__wrapped__()
                 if yes:
                     self.assertEqual(put.call_args.args[1][0][9],"取消")
                     write.assert_called_once_with(3)
