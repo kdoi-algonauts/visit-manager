@@ -1,4 +1,5 @@
 ﻿# Developer-only integration test. Build a disposable workbook with isolated CSVs.
+param([switch]$DbOnly)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $temp = Join-Path ([IO.Path]::GetTempPath()) ('visit-test-' + [guid]::NewGuid())
@@ -55,12 +56,12 @@ try {
     $tomorrow = [datetime]::Today.AddDays(1).ToString('yyyy-MM-dd')
     $yesterday = [datetime]::Today.AddDays(-1).ToString('yyyy-MM-dd')
     $fixtures = @{
-        resident_master = @('1,山田太郎,ヤマダ タロウ,yamada taro,従来,alive,',
+        resident_master = @('1,山田太郎,ヤマダ タロウ,yamada taro,従来,alive,001',
                             '2,山田花子,ヤマダ ハナコ,yamada hanako,ユニット,end_of_life,',
                             '3,山本春,ヤマモト ハル,yamamoto haru,従来,alive,',
                             '4,山本夏,ヤマモト ナツ,yamamoto natsu,従来,alive,',
                             '5,未確五郎,ミカク ゴロウ,mikaku goro,従来,alive,')
-        visit_schedule = @('1,,,09:00,17:00,ALL,open,,','2,,,10:30,11:00,従来,slot,1,',
+        visit_schedule = @('1,,,09:00,17:00,ALL,open,,1-2','2,,,10:30,11:00,従来,slot,1,',
                            '3,,,11:00,11:30,従来,slot,1,',"4,$tomorrow,,13:00,13:30,従来,slot,1,")
         visit_reservations = @("$($tomorrow.Replace('-',''))1030aaM,3,山本春,$tomorrow,10:30,11:00,従来,子,1,booked,,",
                                "$($yesterday.Replace('-',''))1030aaM,5,未確五郎,$yesterday,10:30,11:00,従来,子,1,booked,,")
@@ -69,6 +70,22 @@ try {
         $header = Get-Content -LiteralPath (Join-Path $root "sample_data/$name.csv") -TotalCount 1 -Encoding UTF8
         [IO.File]::WriteAllLines((Join-Path $db "$name.csv"),[string[]](@($header)+$fixtures[$name]),[Text.Encoding]::UTF8)
     }
+    # Only the disposable copy exposes the real save path without SaveCurrent's message box.
+    $modulePath = Join-Path $temp 'src/vba/Database.bas'
+    $source = [IO.File]::ReadAllText($modulePath)
+    $source = $source.Replace('MsgBox "DBを読み込めませんでした: " & why, vbCritical', 'W(1).Range("B3").Value2 = "ERROR " & why')
+    $source += @'
+
+Public Function TestSaveDb(ByVal n As Long) As String
+    On Error GoTo Failed
+    SaveDb n
+    TestSaveDb = "OK"
+    Exit Function
+Failed:
+    TestSaveDb = Err.Description
+End Function
+'@
+    [IO.File]::WriteAllText($modulePath,$source,[Text.Encoding]::UTF8)
     & (Join-Path $temp 'src/build-windows.ps1')
     $excel = New-Object -ComObject Excel.Application
     $excel.Visible = $true
@@ -76,8 +93,44 @@ try {
     $book = $excel.Workbooks.Open((Join-Path $temp '面会管理.xlsm'))
     $guide = $book.Worksheets.Item('受付')
     $engine = $book.Worksheets.Item('氏名検索')
-    if ($engine.Range('B3').Value2 -ne 'READY') { throw 'Workbook_Open failed. Check Excel macro policy.' }
+    if ($engine.Range('B3').Value2 -ne 'READY') { throw "Workbook_Open failed: $($engine.Range('B3').Value2)" }
+    $flag = $book.Worksheets.Item('制約設定').Range('A8:A20').Find('end_of_life_ignore_capacity').Offset(0,1)
+    if ($flag.Value2 -isnot [string] -or $flag.Value2 -cne 'false') { throw 'Capacity setting was coerced' }
+    if ($book.Worksheets.Item('入居者管理').Range('G8').Value2 -cne '001') { throw 'Room lost leading zeros' }
+    if ($book.Worksheets.Item('日時管理').Range('I8').Value2 -cne '1-2') { throw 'Schedule note converted to date' }
     if ($book.ActiveSheet.Name -ne '受付') { throw 'Startup sheet is not reception' }
+    $policyFile = Join-Path $db 'visit_policy.csv'
+    foreach ($value in @($true,$false,'TRUE','False','true','false')) {
+        $flag.NumberFormat = if ($value -is [bool]) { 'General' } else { '@' }
+        $flag.Value2 = $value
+        if ($value -is [bool] -and $flag.Value2 -isnot [bool]) { throw 'Boolean fixture failed' }
+        $result = $excel.Run("'$($book.Name)'!TestSaveDb",4)
+        if ($result -ne 'OK') { throw "Saving $value failed: $result" }
+        $row = Import-Csv -LiteralPath $policyFile -Encoding UTF8 | Where-Object key -eq 'end_of_life_ignore_capacity'
+        if ($row.value -cne ([string]$value).ToLowerInvariant()) { throw "Wrong CSV flag for $value" }
+    }
+    $before = (Get-FileHash -LiteralPath $policyFile).Hash
+    foreach ($bad in 'yes','1','') {
+        $flag.Value2 = $bad
+        $result = $excel.Run("'$($book.Name)'!TestSaveDb",4)
+        if ($result -notlike '*end_of_life_ignore_capacity*' -or (Get-FileHash -LiteralPath $policyFile).Hash -ne $before) {
+            throw "Invalid setting was not safely rejected: $bad ($result)"
+        }
+    }
+    $flag.Value2 = 'false'
+    foreach ($n in 2,3,5) {
+        $result = $excel.Run("'$($book.Name)'!TestSaveDb",$n)
+        if ($result -ne 'OK') { throw "Saving sheet $n failed: $result" }
+    }
+    $excel.Run("'$($book.Name)'!LoadAll")
+    if ($engine.Range('B3').Value2 -ne 'READY' -or $flag.Value2 -cne 'false') { throw 'Policy reload failed' }
+    if ([string]$book.Worksheets.Item('入居者管理').Range('G8').Value2 -cne '001' -or
+        [string]$book.Worksheets.Item('日時管理').Range('I8').Value2 -cne '1-2') { throw 'Text lost on reload' }
+    $visit = @(Import-Csv -LiteralPath (Join-Path $db 'visit_reservations.csv') -Encoding UTF8)[0]
+    if ($visit.id -cne $fixtures.visit_reservations[0].Split(',')[0] -or $visit.date -ne $tomorrow -or
+        $visit.start_time -ne '10:30' -or $visit.end_time -ne '11:00') { throw 'Visit ID/date/time changed' }
+    Write-Host 'Excel DB round-trip tests passed.'
+    if ($DbOnly) { return }
     Assert-Layout
     $todaySheet = $book.Worksheets.Item('本日の予定')
     $todaySheet.Activate()

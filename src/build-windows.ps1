@@ -159,7 +159,11 @@ try {
     $cal.Range('B3').Locked = $false
     $guide.Range('B4:F4,B9:F9,B15:F18,B20:F21').Locked = $false
     $people.Range('B8:G507').Locked = $false
-    $people.Range('G8:G507').NumberFormat = '@'
+    # Prevent Excel from coercing CSV labels, codes and timestamps into numbers or dates.
+    $people.Range('B8:G507').NumberFormat = '@'
+    $schedule.Range('C8:C207,F8:G207,I8:I207').NumberFormat = '@'
+    $policy.Range('A8:A20,C8:C20').NumberFormat = '@'
+    $reservations.Range('A8:A3007,C8:C3007,G8:H3007,J8:L3007').NumberFormat = '@'
     $schedule.Range('B8:I207').Locked = $false
     $policy.Range('B8:C20').Locked = $false
     $homeSheet.Range('L:U').EntireColumn.Hidden = $true

@@ -220,6 +220,7 @@ def validate(i,rows,resident_ids=None,affiliations=AFF):
             elif a[0]=="affiliations": affiliation_options(a[1])
             elif a[0]=="affiliation_codes": affiliation_codes(a[1])
             elif a[0]=="end_of_life_ignore_capacity":
+                a=(a[0],a[1].lower(),a[2])
                 if a[1] not in ("true","false"):raise ValueError("定員免除は true / false")
             elif a[0] in ("max_choice_buttons","max_time_slot_buttons"):
                 if not 1<=positive(a[1])<=(12 if a[0]=="max_choice_buttons" else 24):raise ValueError("ボタン数上限")
