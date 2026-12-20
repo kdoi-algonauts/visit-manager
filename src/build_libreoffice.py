@@ -14,6 +14,9 @@ def uri(fn):
 def report(label, started):
     print(f"{label}: {time.monotonic()-started:.2f}s", flush=True)
 
+def calc_formula(f):
+    return re.sub(r"'([^']+)'!",r"'\1'.",f).replace(",",";")
+
 def formula_runs(formulas):
     """Yield contiguous vertical runs; never overwrite gaps or non-formula cells."""
     columns={}
@@ -21,7 +24,7 @@ def formula_runs(formulas):
         m=re.fullmatch(r"([A-Z]+)([1-9][0-9]*)",addr)
         if not m:raise ValueError("Invalid formula address: "+addr)
         col,row=m.group(1),int(m.group(2))
-        converted=re.sub(r"'([^']+)'!",r"'\1'.",f).replace(",",";")
+        converted=calc_formula(f)
         columns.setdefault(col,[]).append((row,converted))
     for col,entries in columns.items():
         start=last=None;values=[]
@@ -61,8 +64,11 @@ def configure(d):
             count+=len(data);runs+=1
     report(f"Set {count} formulas in {runs} batches",t)
     t=time.monotonic()
-    for i,span in [(1,"H8:I507"),(2,"J8:K207"),(2,"O8:Q207"),(0,"AA8:AF1447"),(4,"M8:U3007"),(6,"A8:J3007")]:
+    for i,span in [(1,"H8:I507"),(2,"J8:K207"),(2,"O8:Q207"),(0,"AA8:AF1447"),(4,"M8:V3007"),(0,"AK8:AK1447"),(0,"AT8:AT1447"),(6,"A8:J3007")]:
         sh[i].getCellRangeByName(span).fillAuto(uno.Enum("com.sun.star.sheet.FillDirection","TO_BOTTOM"),1)
+    arrays=json.loads((ROOT/"src/capacity_arrays.json").read_text())
+    for span,formula in arrays.items():
+        sh[0].getCellRangeByName(span).setArrayFormula(calc_formula(formula))
     for i,span in [(1,"A8:G507"),(2,"A8:I207"),(3,"A8:C20"),(4,"A8:L3007")]:
         sh[i].getCellRangeByName(span).clearContents(23)
     report("Expand formula ranges and clear DB cells",t)
@@ -129,7 +135,7 @@ def configure(d):
     for a,l,f in [("A3","全員の月間予定","calendar_all"),("B3","入居者管理","people"),("C3","日時管理","schedule"),("D3","制約設定","policy"),("E3","予約一覧","reservations"),("F3","DB再読込","load_all"),("E6:F6","対象者の予定","calendar_view"),("A110:D110","予約を確定","register_visit"),("D11:F11","予約をキャンセル","cancel_visit")]:button(7,a,l,f)
     for col in (7,8):sh[1].Columns.getByIndex(col).IsVisible=False
     for col in range(6,23):sh[7].Columns.getByIndex(col).IsVisible=False
-    for col in range(12,21):sh[4].Columns.getByIndex(col).IsVisible=False
+    for col in range(12,22):sh[4].Columns.getByIndex(col).IsVisible=False
     for col in range(7,21):sh[5].Columns.getByIndex(col).IsVisible=False
     for col in (8,9):sh[6].Columns.getByIndex(col).IsVisible=False
     for i,spans in [(7,"B4:F4 B9:F9 B15:F15 B16:F16 B17:F17 B18:F18 B20:F20 B21:F21"),(1,"B8:G507"),(2,"B8:I207"),(3,"B8:C20"),(5,"B3")]:

@@ -226,7 +226,6 @@ const totalRemaining=(a,b)=>minutes(a,b,'AE');
 const selectedRemaining=(a,b)=>MINexpr(totalRemaining(a,b),minutes(a,b,'AF'));
 function MINexpr(...args){return 'MIN('+args.join(',')+')';}
 const ignoreCapacity='IFERROR(LOWER('+policyValue('end_of_life_ignore_capacity')+'&"")="true",FALSE)';
-const minuteOccupancy=(m,aff)=>['予約済み','実施済み'].map(status=>'COUNTIFS('+V('D')+',$B$10,'+V('E')+',"<="&'+m+','+V('F')+',">"&'+m+','+V('J')+',"'+status+'"'+(aff?','+V('G')+','+aff:'')+')').join('+')+'-IF('+changeID+'<>"",COUNTIFS('+V('A')+','+changeID+','+V('D')+',$B$10,'+V('E')+',"<="&'+m+','+V('F')+',">"&'+m+','+V('J')+',"予約済み"'+(aff?','+V('G')+','+aff:'')+'),0)';
 const minuteRule=(m,type,aff,extra='')=>','+S('O')+',1,'+S('G')+',"'+type+'",'+S('F')+','+aff+','+S('D')+',"<="&'+m+','+S('E')+',">"&'+m+extra;
 const cnt=(args)=>'COUNTIFS('+args.slice(1)+')';
 const sum=(args)=>'SUMIFS('+S('H')+args+')';
@@ -236,28 +235,49 @@ const totalAt=m=>{
 };
 const capAt=(m,aff)=>{const args=minuteRule(m,'slot',aff);return 'IF('+cnt(args)+'=0,'+unlimited+',IF('+cnt(args)+'=1,'+sum(args)+',0))';};
 const active='AND(ISNUMBER($L$6),ISNUMBER($B$10))';
-// Check the day once before scanning up to 3,000 bookings for every minute.
-// Include all statuses in the gate: the original predicates still decide occupancy.
+// Imos: one eligibility flag per booking and two histograms per group.
+// Each bin m is a whole minute. End events at 24:00 and masked rows go to
+// FREQUENCY's overflow bin, outside the 1,440 minute grid.
+const histograms={};
+const streams=[
+ ['AB','AL','AM','"ユニット"'], ['AC','AN','AO','"従来"'],
+ ['AD','AP','AQ',null], ['AT','AR','AS','$F$6']
+];
+const eligible=r=>`=IF(AND(ISNUMBER('氏名検索'!$B$10),D${r}='氏名検索'!$B$10,OR(J${r}="実施済み",AND(J${r}="予約済み",A${r}<>${changeID}))),1,0)`;
+fillColumns(visits,['V'],demoVisits,r=>[eligible(r)]);
 f(ui,'AG8','=IF(ISNUMBER($B$10),COUNTIF('+V('D')+',$B$10),0)');
-for(const [row,aff] of [[9,'"ユニット"'],[10,'"従来"'],[11,'$F$6']]){
- f(ui,'AG'+row,'=IF($AG$8>0,COUNTIFS('+V('D')+',$B$10,'+V('G')+','+aff+'),0)');
-}
 f(ui,'AG12','=COUNTIFS('+S('O')+',1,'+S('G')+',"capacity")');
 f(ui,'AG13','=COUNTIFS('+S('O')+',1,'+S('G')+',"slot",'+S('F')+',$F$6)');
+for(const [,plus,minus,aff] of streams){
+ const mask='('+V('V')+'=1)'+(aff?'*('+V('G')+'='+aff+')':'');
+ for(const [out,edge] of [[plus,'E'],[minus,'F']]){
+  const formula='=FREQUENCY(IF('+mask+',ROUND('+V(edge)+'*1440,0),1440),$AK$8:$AK$1447)';
+  if(formula.length>255)throw Error('FormulaArray too long: '+out);
+  histograms[out+'8:'+out+'1448']=formula;
+ }
+}
+const prefix=(r,[c,plus,minus])=>'N('+c+(r-1)+')+'+plus+r+'-'+minus+r;
 const minuteFormula=r=>{
  const m='AA'+r;
- const occupied=(row,aff)=>'IF($AG$'+row+'>0,'+minuteOccupancy(m,aff)+',0)';
  const remaining=(row,rule,used)=>'MAX(0,IF($AG$'+row+'>0,'+rule+','+unlimited+')-'+used+')';
- const selected='IF($F$6="ユニット",AB'+r+',IF($F$6="従来",AC'+r+','+occupied(11,'$F$6')+'))';
- return ['=(ROW()-7.5)/1440', ...[occupied(9,'"ユニット"'),occupied(10,'"従来"'),occupied(8,null),
-   remaining(12,totalAt(m),'AD'+r),remaining(13,capAt(m,'$F$6'),selected)].map(expr=>'=IF('+active+','+expr+',0)')];
+ return ['=(ROW()-7.5)/1440', ...[...streams.slice(0,3).map(s=>prefix(r,s)),
+   remaining(12,totalAt(m),'AD'+r),remaining(13,capAt(m,'$F$6'),'AT'+r)].map(expr=>'=IF('+active+','+expr+',0)')];
 };
 ui.getRange('AA7:AF7').values=[['分','ユニット在室組数','従来在室組数','合計在室組数','共通残枠','選択所属残枠']];
 const capCols=['AA','AB','AC','AD','AE','AF'];
 capCols.forEach((c,j)=>{(allFormulas[ui.name]??={})[c+'8']=minuteFormula(8)[j];});
+allFormulas[ui.name].AK8='=ROW()-8';
+allFormulas[ui.name].AT8='='+prefix(8,streams[3]);
 if(!formulasOnly){
- const data=Array.from({length:1440},(_,i)=>minuteFormula(i+8).map(v=>v.replaceAll('$3007','$'+(7+demoVisits)).replaceAll('$207','$'+(7+ss.length)).replaceAll('$507','$'+(7+demoPeople))));
- ui.getRange('AA8:AF1447').formulas=data;
+ // The small standalone demo does not have a native array-formula builder.
+ // Produce equivalent start/end bins from its sample rows.
+ const short=f=>f.replaceAll('$3007','$'+(7+demoVisits)).replaceAll('$207','$'+(7+ss.length)).replaceAll('$507','$'+(7+demoPeople));
+ ui.getRange('AK8:AT1447').formulas=Array.from({length:1440},(_,i)=>{
+  const r=i+8;
+  return ['=ROW()-8',...streams.flatMap(([,,,aff])=>['E','F'].map(edge=>
+   short('=COUNTIFS('+V('V')+',1,'+V(edge)+',AK'+r+'/1440'+(aff?','+V('G')+','+aff:'')+')'))),'='+prefix(r,streams[3])];
+ });
+ ui.getRange('AA8:AF1447').formulas=Array.from({length:1440},(_,i)=>minuteFormula(i+8).map(short));
 }
 const groupCap=(a,b,aff)=>{const args=','+S('O')+',1,'+S('G')+',"slot",'+S('F')+','+aff+','+S('D')+','+a+','+S('E')+','+b;return 'IF('+cnt(args)+'=1,'+sum(args)+',0)';};
 const groupOpen=(a,b,aff)=>{const args=(type)=>','+S('O')+',1,'+S('G')+',"'+type+'"';const covered=(type,scope)=>cnt(args(type)+','+S('F')+','+scope+','+S('D')+',"<="&'+a+','+S('E')+',">="&'+b);const blocked=scope=>cnt(args('closed')+','+S('F')+','+scope+','+S('D')+',"<"&'+b+','+S('E')+',">"&'+a);return 'AND(('+covered('open',aff)+'+'+covered('open','"ALL"')+')>0,('+blocked(aff)+'+'+blocked('"ALL"')+')=0,'+groupCap(a,b,aff)+'>0)';};
@@ -503,15 +523,16 @@ function formulasJson(){
   return JSON.stringify(Object.fromEntries(names.map(n=>[n,allFormulas[n]])),null,2);
 }
 if(formulasOnly){
-  const target=path.join(root,'src','formulas.json');
-  const generated=formulasJson();
-  if(process.argv.includes('--check')){
-    const committed=await fs.readFile(target,'utf8');
-    if(committed!==generated){console.error('src/formulas.json is out of date. Run: node src/build.mjs --formulas-only');process.exit(1);}
-    console.log('src/formulas.json is up to date');
-  }else{
-    await fs.writeFile(target,generated);
-    console.log('wrote src/formulas.json');
+  for(const [file,generated] of [['formulas.json',formulasJson()],['capacity_arrays.json',JSON.stringify(histograms,null,2)]]){
+    const target=path.join(root,'src',file);
+    if(process.argv.includes('--check')){
+      const committed=await fs.readFile(target,'utf8');
+      if(committed!==generated){console.error(file+' is out of date. Run: node src/build.mjs --formulas-only');process.exit(1);}
+      console.log(file+' is up to date');
+    }else{
+      await fs.writeFile(target,generated);
+      console.log('wrote '+file);
+    }
   }
   process.exit(0);
 }
@@ -711,4 +732,5 @@ if(process.env.VISIT_TEST_CAPACITY==='1'){
  cell(guide,'B4','山田');cell(guide,'B15',serial('2026-12-20'));cell(guide,'B16','10:30～11:00');w.recalculate();
 }
 await fs.writeFile(path.join(root,'src','formulas.json'),formulasJson());
+await fs.writeFile(path.join(root,'src','capacity_arrays.json'),JSON.stringify(histograms,null,2));
 const output=await SpreadsheetFile.exportXlsx(w);await output.save(path.join(root,'dist','面会管理_template.xlsx'));

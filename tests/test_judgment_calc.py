@@ -220,6 +220,46 @@ class JudgmentTests(unittest.TestCase):
             rules.clearContents(23)
             self.doc.calculateAll()
 
+    def test_imos_matches_direct_count_every_minute(self):
+        # At 10:30 two visits end and two begin. Also check the first and last
+        # minute, completed visits, other days, custom affiliations and edits.
+        cases = [
+            (0, 1, "従来", "予約済み", 0),
+            (590, 630, "従来", "実施済み", 0),
+            (600, 630, "ユニット", "予約済み", 0),
+            (600, 655, "別館", "予約済み", 0),
+            (630, 660, "ユニット", "予約済み", 0),
+            (630, 661, "別館", "実施済み", 0),
+            (0, 1440, "従来", "取消", 0),
+            (0, 1440, "別館", "来訪なし", 0),
+            (0, 1440, "ユニット", "予約済み", 1),
+            (1439, 1440, "別館", "予約済み", 0),
+        ]
+        day_value = self.a.date_serial(TODAY + timedelta(days=13))
+        rows = self.cell(4, "A40:L49")
+        change = self.cell(7, "X4")
+        try:
+            rows.setDataArray(tuple((f"case{i}", 8, "試験", day_value + offset, start/1440,
+                                    end/1440, aff, "子", 1, status, "", "")
+                                    for i,(start,end,aff,status,offset) in enumerate(cases)))
+            self.choose("10")
+            self.cell(7, "B15").Value = day_value
+            for excluded in (None, 3, 5):
+                change.String = "" if excluded is None else f"case{excluded}"
+                self.doc.calculateAll()
+                data = self.cell(0, "AB8:AD1447").getDataArray()
+                selected = self.cell(0, "AT8:AT1447").getDataArray()
+                for minute, actual in enumerate(data):
+                    active = [aff for i,(start,end,aff,status,offset) in enumerate(cases)
+                              if not offset and start <= minute < end and
+                              (status == "実施済み" or (status == "予約済み" and i != excluded))]
+                    expected = (active.count("ユニット"), active.count("従来"), len(active), active.count("別館"))
+                    self.assertEqual((*actual, selected[minute][0]), expected, (minute, excluded))
+        finally:
+            change.String = ""
+            rows.clearContents(23)
+            self.doc.calculateAll()
+
     def test_shared_capacity_and_end_of_life_flag(self):
         # Existing booked 10:30 visit on +10 belongs to 従来. A global limit
         # of one must block a unit even if its own slot still has room.
