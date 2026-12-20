@@ -33,6 +33,7 @@ RESIDENTS = [
     ("6", "予約五郎", "ヨヤク ゴロウ", "yoyaku goro", "従来", "alive"),
     ("7", "満枠六郎", "マンワク ロクロウ", "manwaku rokuro", "従来", "alive"),
     ("8", "埋枠七郎", "ウメワク シチロウ", "umewaku shichiro", "従来", "alive"),
+    ("10", "別館太郎", "ベッカン タロウ", "bekkan taro", "別館", "alive"),
     ("9", "ユニット花子", "ユニット ハナコ", "unit hanako", "ユニット", "alive"),
 ]
 RESIDENTS = [(*r,"") for r in RESIDENTS]
@@ -194,6 +195,17 @@ class JudgmentTests(unittest.TestCase):
     def test_full_slot(self):
         self.assertEqual(self.decide("7", 10), "満枠")
         self.assertEqual(self.decide("7", 10, "11:00～11:30"), "可能")
+
+    def test_custom_affiliation_label_uses_shared_remaining(self):
+        rules = self.cell(2, "A11:I12")
+        try:
+            rules.setDataArray(((4,"","",10.5/24,11/24,"別館","slot",3,""),
+                                (5,"","",9/24,17/24,"ALL","capacity",2,"")))
+            self.assertEqual(self.decide("10",10), "可能")
+            self.assertIn("別館:1",self.cell(7,"A29").String)
+        finally:
+            rules.clearContents(23)
+            self.doc.calculateAll()
 
     def test_shared_capacity_and_end_of_life_flag(self):
         # Existing booked 10:30 visit on +10 belongs to 従来. A global limit

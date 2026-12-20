@@ -18,6 +18,11 @@ function Assert-Layout {
     if ([math]::Abs($height - 32) -gt 1) { throw "Unexpected reception row height $height" }
     foreach ($shape in $guide.Shapes) {
         if (!$shape.Visible) { continue }
+        if ($shape.Name -match '^choice_(slot|relation|visitors)_([0-9]+)$') {
+            $first = @{ slot=29; relation=99; visitors=105 }[$Matches[1]]
+            $expected = $first + [math]::Floor([int]$Matches[2] / 3)
+            if ($shape.TopLeftCell.Row -ne $expected) { throw "Button on wrong row: $($shape.Name)" }
+        }
         $row = $shape.TopLeftCell
         if ($row.EntireRow.Hidden -or $shape.Top -lt $row.Top -or
             $shape.Top + $shape.Height -gt $row.Top + $row.Height + 0.5 -or

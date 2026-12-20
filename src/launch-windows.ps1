@@ -18,7 +18,7 @@ function Show-Owner {
         try { $reader = [IO.File]::Open($status,'Open','Read','ReadWrite') }
         catch [IO.FileNotFoundException] {
             # The other PC finished between the check and this read.
-            [void](Show-Notice "直前に使用が終わりました。もう一度「面会管理を起動」を開いてください。")
+            [void](Show-Notice "直前に使用が終わりました。もう一度「start.cmd」を開いてください。")
             return
         }
         try {

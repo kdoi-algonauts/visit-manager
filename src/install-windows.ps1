@@ -43,8 +43,9 @@ if ($initialize) {
         }
     }
     $keys = @(Import-Csv -LiteralPath (Join-Path $db 'visit_policy.csv') -Encoding UTF8 | ForEach-Object { $_.key })
-    # affiliations is optional: without it the workbook uses 従来 and ユニット.
-    foreach ($item in (Import-Csv -LiteralPath (Join-Path $sample 'visit_policy.csv') -Encoding UTF8 | Where-Object { $_.key -cnotin @('affiliations','affiliation_codes') })) {
+    # Keep in sync with OPTIONAL_POLICY_KEYS and the VBA policy defaults.
+    $optional = @('affiliations','affiliation_codes','end_of_life_ignore_capacity','max_choice_buttons','max_time_slot_buttons')
+    foreach ($item in (Import-Csv -LiteralPath (Join-Path $sample 'visit_policy.csv') -Encoding UTF8 | Where-Object { $_.key -cnotin $optional })) {
         if ($keys -cnotcontains $item.key) { throw "visit_policy.csv に $($item.key) がありません。管理者にご確認ください。" }
     }
 }
@@ -66,6 +67,10 @@ $stage = Join-Path $Destination ('.visit-' + [guid]::NewGuid())
 try {
     $next = Join-Path $stage $book
     [IO.File]::Copy($built,$next)
+    # A session may have started while Excel was generating the workbook.
+    if (Test-Path -LiteralPath (Join-Path $Destination '利用状況.txt')) {
+        throw '作成中に面会管理が開かれました。更新を中止しました。'
+    }
     [void][IO.Directory]::CreateDirectory((Join-Path $Destination 'src'))
     foreach ($file in 'src/launch-windows.ps1','start.cmd') {
         $copy = Join-Path $stage ([IO.Path]::GetFileName($file))

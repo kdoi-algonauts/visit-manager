@@ -1186,6 +1186,7 @@ End Function
 Private Sub RenderReceptionChoices(ByVal sh As Worksheet)
     Dim kind As Variant, firstRow As Long, physical As Long, limit As Long, count As Long
     Dim shown As Boolean, active As Boolean, i As Long, n As Long, addr As String, key As String
+    Dim groups As New Collection, choiceGroup As Variant
     For Each kind In Array("slot", "relation", "visitors")
         count = 0
         If kind = "slot" Then
@@ -1205,13 +1206,21 @@ Private Sub RenderReceptionChoices(ByVal sh As Worksheet)
             active = active And count <= limit
             sh.Rows(firstRow - 1).Hidden = Not active
         End If
+        groups.Add Array(kind, firstRow, physical, IIf(active And count <= limit, count, 0))
         For i = 0 To n - 1
             sh.Rows(firstRow + i).Hidden = Not (active And i * 3 < count)
         Next
+    Next
+    sh.Rows("96:97").Hidden = True
+    sh.Rows("103:103").Hidden = True
+    sh.Rows("111:228").Hidden = True
+    ' Free-floating buttons must be positioned after ALL preceding rows are folded.
+    For Each choiceGroup In groups
+        kind = choiceGroup(0): firstRow = choiceGroup(1): physical = choiceGroup(2): count = choiceGroup(3)
         For i = 0 To physical - 1
             addr = ChoiceAddress(firstRow, i)
             key = "choice_" & kind & "_" & i
-            shown = active And i < count And count <= limit
+            shown = i < count
             If kind = "slot" Then shown = shown And W(1).Cells(40 + i, 5).Value2 = "可能"
             PositionButton key, addr, shown
             If shown Then
@@ -1222,9 +1231,6 @@ Private Sub RenderReceptionChoices(ByVal sh As Worksheet)
             End If
         Next
     Next
-    sh.Rows("96:97").Hidden = True
-    sh.Rows("103:103").Hidden = True
-    sh.Rows("111:228").Hidden = True
 End Sub
 
 Public Sub ChooseReception()
