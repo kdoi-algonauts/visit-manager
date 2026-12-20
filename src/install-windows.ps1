@@ -1,0 +1,87 @@
+﻿param([Parameter(Mandatory=$true)][string]$Destination)
+$ErrorActionPreference = 'Stop'
+$root = Split-Path -Parent $PSScriptRoot
+$version = (Get-Content -LiteralPath (Join-Path $root 'VERSION') -Raw).Trim()
+$book = '面会管理.xlsm'
+$target = Join-Path $Destination $book
+$db = Join-Path $Destination 'db'
+$sample = Join-Path $root 'sample_data'
+$update = [IO.File]::Exists($target)
+$initialize = -not (Test-Path -LiteralPath $db)
+if ($update) {
+    try {
+        $handle = [IO.File]::Open($target,'Open','ReadWrite','None')
+        $handle.Dispose()
+    } catch { throw '面会管理.xlsm を全員が閉じてから再実行してください。書き込み権限もご確認ください。' }
+}
+if ($initialize) {
+    $message = "db フォルダーがありません。サンプルデータで試しますか？`r`n`r`nはい：架空の入居者・予約を含むサンプルを db にコピーします。`r`nいいえ：入居者・予約が空の db を作ります。sample_data を参考に入居者と設定を登録してください。`r`nキャンセル：セットアップを中止します。"
+    $choice = (New-Object -ComObject WScript.Shell).Popup($message,0,'面会管理の初回設定', 3 + 32 + 256)
+    if ($choice -notin 6,7) { throw '初回設定を中止しました。' }
+} else {
+    $schema = Get-Content -LiteralPath (Join-Path $root 'schema/schema.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+    foreach ($entry in $schema.PSObject.Properties) {
+        $name = $entry.Name + '.csv'
+        $path = Join-Path $db $name
+        if (![IO.File]::Exists($path) -or (Get-Content -LiteralPath $path -Encoding UTF8 -TotalCount 1) -cne ($entry.Value -join ',')) {
+            throw "db の $name がないか、列順が異なります。更新を中止しました。"
+        }
+    }
+    $keys = @(Import-Csv -LiteralPath (Join-Path $db 'visit_policy.csv') -Encoding UTF8 | ForEach-Object { $_.key })
+    foreach ($item in (Import-Csv -LiteralPath (Join-Path $sample 'visit_policy.csv') -Encoding UTF8)) {
+        if ($keys -cnotcontains $item.key) { throw "visit_policy.csv に $($item.key) がありません。管理者にご確認ください。" }
+    }
+}
+Write-Host "面会管理 v$version を作成しています。しばらくお待ちください。"
+& (Join-Path $PSScriptRoot 'build-windows.ps1')
+$built = Join-Path $root $book
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+$archive = [IO.Compression.ZipFile]::OpenRead($built)
+try {
+    foreach ($part in 'xl/workbook.xml','xl/vbaProject.bin') {
+        if ($archive.GetEntry($part).Length -le 0) { throw 'Excelファイルの作成に失敗しました。' }
+    }
+} finally { $archive.Dispose() }
+
+# Stage on the destination volume. Never merge files into an existing db.
+$stage = Join-Path $Destination ('.visit-' + [guid]::NewGuid())
+[void][IO.Directory]::CreateDirectory($stage)
+try {
+    $next = Join-Path $stage $book
+    [IO.File]::Copy($built,$next)
+    if ($initialize) {
+        $fresh = Join-Path $stage 'db'
+        [void][IO.Directory]::CreateDirectory($fresh)
+        if ($choice -eq 6) {
+            foreach ($csv in (Get-ChildItem -LiteralPath $sample -Filter '*.csv' -File)) {
+                [IO.File]::Copy($csv.FullName,(Join-Path $fresh $csv.Name))
+            }
+            Write-Host 'サンプルの入居者・予約が入っています。本番の面会には使用しないでください。'
+        } else {
+            $examples = Join-Path $Destination 'sample_data'
+            if (!(Test-Path -LiteralPath $examples)) {
+                Copy-Item -LiteralPath $sample -Destination $examples -Recurse
+            }
+            foreach ($name in 'resident_master.csv','visit_reservations.csv') {
+                $header = Get-Content -LiteralPath (Join-Path $sample $name) -Encoding UTF8 -TotalCount 1
+                [IO.File]::WriteAllText((Join-Path $fresh $name),$header + "`r`n",[Text.Encoding]::UTF8)
+            }
+            [IO.File]::Copy((Join-Path $sample 'visit_policy.csv'),(Join-Path $fresh 'visit_policy.csv'))
+            # Keep the CSV header unquoted, as required by the workbook.
+            $schedule = Get-Content -LiteralPath (Join-Path $sample 'visit_schedule.csv') -Encoding UTF8
+            $defaults = @($schedule[0]) + @($schedule | Where-Object { $_ -match '^[0-9]+,,,' })
+            [IO.File]::WriteAllLines((Join-Path $fresh 'visit_schedule.csv'),[string[]]$defaults,[Text.Encoding]::UTF8)
+            Write-Host 'sample_data を参考に、入居者管理・日時管理・制約設定で登録して「DB保存」を押してください。'
+        }
+        [IO.Directory]::Move($fresh,$db)
+    }
+    if ($update) {
+        $backup = Join-Path $Destination ('面会管理_更新前_' + (Get-Date -Format 'yyyyMMdd_HHmmss_fff') + '.xlsm')
+        [IO.File]::Replace($next,$target,$backup)
+        Write-Host "更新前のファイルを残しました。 $backup"
+    } else {
+        [IO.File]::Move($next,$target)
+    }
+} finally {
+    Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue
+}

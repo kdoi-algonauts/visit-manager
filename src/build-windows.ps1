@@ -10,8 +10,8 @@ try {
     $excel.Visible = $false; $excel.DisplayAlerts = $false; $excel.AutomationSecurity = 3
     $excel.ScreenUpdating = $false; $excel.EnableEvents = $false
     $book = $excel.Workbooks.Open($template)
-    $project = $book.VBProject
-    if ($null -eq $project) { throw "Cannot access VBA project. In Excel Trust Center, enable Trust access to the VBA project object model for this build, then close Excel and retry." }
+    try { $project = $book.VBProject } catch { $project = $null }
+    if ($null -eq $project) { throw "ExcelでVBAの作成が許可されていません。管理者に「VBA プロジェクト オブジェクト モデルへのアクセスを信頼する」の設定を依頼し、作成後は元に戻してください。" }
     $module = $project.VBComponents.Add(1)
     $module.Name = 'Database'
     $module.CodeModule.AddFromString([IO.File]::ReadAllText((Join-Path $PSScriptRoot 'vba\Database.bas'), [Text.Encoding]::UTF8))
@@ -85,7 +85,7 @@ try {
         @('C3','日時管理','ShowSchedule'), @('D3','制約設定','ShowPolicy'),
         @('E3','予約一覧','ShowVisits'), @('F3','DB再読込','ReloadAll'),
         @('E6:F6','対象者の予定','ShowCalendar'),
-        @('B23:F23','予約登録','RegisterVisit'), @('D11:F11','状態更新','UpdateVisitStatus'))) {
+        @('B23:F23','予約を確定','RegisterVisit'), @('D11:F11','予約をキャンセル','CancelVisit'))) {
         Add-Button $guide $entry[0] $entry[1] $entry[2]
     }
     $today.Range("A2").Value2 = "本日の予定・過去未確定"
@@ -131,7 +131,7 @@ try {
         $cal.Range("A${dayRow}:G${dayRow}").NumberFormat = 'm/d'
     }
     $cal.Range('B3').Locked = $false
-    $guide.Range('B4:F4,B9:F9,B10:F10,B15:F18,B20:F21').Locked = $false
+    $guide.Range('B4:F4,B9:F9,B15:F18,B20:F21').Locked = $false
     $people.Range('B8:F507').Locked = $false
     $schedule.Range('B8:I207').Locked = $false
     $policy.Range('B8:C20').Locked = $false
@@ -141,7 +141,7 @@ try {
     foreach($entry in @(@($guide,'B4'),@($guide,'B15'),@($guide,'B17'),@($guide,'B18'),@($schedule,'B8:B207'),@($schedule,'D8:E207'),@($schedule,'H8:H207'))) {
         $entry[0].Range($entry[1]).Validation.ShowError = $false
     }
-    foreach($entry in @(@($guide,'B9'),@($guide,'B10'),@($guide,'B16'),@($guide,'B20'),@($guide,'B21'),@($people,'E8:E507'),@($people,'F8:F507'),@($schedule,'C8:C207'),@($schedule,'F8:F207'),@($schedule,'G8:G207'))) {
+    foreach($entry in @(@($guide,'B9'),@($guide,'B16'),@($guide,'B20'),@($guide,'B21'),@($people,'E8:E507'),@($people,'F8:F507'),@($schedule,'C8:C207'),@($schedule,'F8:F207'),@($schedule,'G8:G207'))) {
         $entry[0].Range($entry[1]).Validation.ShowError = $true
     }
     $guide.Range("A1:F1,A24:F26").RowHeight = 26

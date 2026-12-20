@@ -48,7 +48,7 @@ class NavigationTests(unittest.TestCase):
 
     def test_visible_input_address_mapping(self):
         with patch.object(a,"cell") as c:
-            for address,expected in [("B4","B4"),("B10","B15"),("SLOT","B16"),("D10","B17"),("F10","B18"),("H10","B20"),("J10","B21"),("B13","B9"),("D13","B10")]:
+            for address,expected in [("B4","B4"),("B10","B15"),("SLOT","B16"),("D10","B17"),("F10","B18"),("H10","B20"),("J10","B21"),("B13","B9")]:
                 a.input_cell(address)
                 c.assert_called_with(7,expected)
 

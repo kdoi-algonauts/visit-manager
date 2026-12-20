@@ -21,7 +21,6 @@ Private Const EndCell As String = "B18"
 Private Const RelationCell As String = "B20"
 Private Const VisitorsCell As String = "B21"
 Private Const BookingCell As String = "B9"
-Private Const ActionCell As String = "B10"
 Private Const ChangeIdCell As String = "X4"
 ' END RECEPTION
 
@@ -582,7 +581,7 @@ Private Function ChangeVisitStatus(ByVal rid As Long, ByVal target As String, By
     If target <> "取消" And W(5).Cells(r, 4).Value2 > CDbl(Date) Then Err.Raise 5, , "未来の面会は実績確定できません。"
     If target = "来訪なし" And W(5).Cells(r, 4).Value2 + W(5).Cells(r, 6).Value2 > CDbl(Now) Then Err.Raise 5, , "予定終了時刻までは来訪なしにできません。"
     If Not (correction And prev = "予約済み" And target = "実施済み") Then
-        If MsgBox(W(5).Cells(r, 3).Value2 & " " & Format$(W(5).Cells(r, 4).Value2, "yyyy-mm-dd") & " " & Format$(W(5).Cells(r, 5).Value2, "hh:mm") & " を " & target & " に変更しますか？", vbYesNo + vbDefaultButton2) <> vbYes Then Exit Function
+        If MsgBox(W(5).Cells(r, 3).Value2 & " " & Format$(W(5).Cells(r, 4).Value2, "yyyy-mm-dd") & " " & Format$(W(5).Cells(r, 5).Value2, "hh:mm") & "～" & Format$(W(5).Cells(r, 6).Value2, "hh:mm") & IIf(target = "取消", " の予約をキャンセルしますか？", " を " & target & " に変更しますか？"), vbYesNo + vbDefaultButton2) <> vbYes Then Exit Function
     End If
     Dim previousStamp As Variant
     previousStamp = W(5).Cells(r, 12).Value2
@@ -602,21 +601,20 @@ Failed:
     Err.Raise 5, , why
 End Function
 
-Public Sub UpdateVisitStatus()
+Public Sub CancelVisit()
     On Error GoTo Failed
     GuardWrite: CheckSaved
     Application.CalculateFull
     GuardSelection
-    If Val(W(8).Range(ChangeIdCell).Value2) > 0 Then Err.Raise 5, , "変更を中止してから状態を更新してください。"
-    If Not ChangeVisitStatus(PositiveInt(W(1).Range("B13").Value2), CStr(W(1).Range("D13").Value2), PositiveInt(W(1).Range("L6").Value2), False) Then Exit Sub
+    If Val(W(8).Range(ChangeIdCell).Value2) > 0 Then Err.Raise 5, , "先に「変更をやめる」を押してください。"
+    If Not ChangeVisitStatus(PositiveInt(W(1).Range("B13").Value2), "取消", PositiveInt(W(1).Range("L6").Value2), False) Then Exit Sub
     autoBusy = True
     ClearChange
     W(8).Range("B9:F9").ClearContents
-    W(8).Range(ActionCell).Value2 = "取消"
     ClearDraft
     RefreshNext
     autoBusy = False
-    MsgBox "予約状態更新完了", vbInformation
+    MsgBox "予約をキャンセルしました。", vbInformation
     Exit Sub
 Failed:
     autoBusy = False
@@ -851,7 +849,6 @@ End Sub
 Private Sub ResetNameInput()
     ClearChange
     W(8).Range("B9:F9").ClearContents
-    W(8).Range(ActionCell).Value2 = "取消"
     ClearDraft
     W(8).Range("B15:F15").ClearContents
     W(1).Range("O4").Value2 = W(8).Range("B4").Value2
@@ -907,19 +904,29 @@ Private Sub RefreshUI()
     Dim editing As Boolean
     editing = Val(sh.Range(ChangeIdCell).Value2) > 0
     sh.Rows("8:11").Hidden = (sh.Range("V6").Value2 <> 1)
-    If editing Then sh.Rows("9:10").Hidden = True
+    sh.Rows("10").Hidden = Not editing
+    If editing Then
+        sh.Rows("9").Hidden = True
+        sh.Rows("11").Hidden = True
+    End If
     sh.Rows("12:12").Hidden = (sh.Range("V5").Value2 <> 1)
     sh.Rows("13:15").Hidden = (sh.Range("V7").Value2 <> 1)
     sh.Rows("16:16").Hidden = (sh.Range("V11").Value2 <> 1)
     sh.Rows("17:18").Hidden = (sh.Range("V8").Value2 <> 1)
     sh.Rows("19:19").Hidden = (sh.Range("V7").Value2 <> 1)
     sh.Rows("20:22").Hidden = (sh.Range("V9").Value2 <> 1)
-    sh.Rows("23:23").Hidden = (sh.Range("V10").Value2 <> 1)
+    Dim ready As Boolean
+    ready = sh.Range("V10").Value2 = 1
+    sh.Rows("23:23").Hidden = Not (editing Or ready)
     PositionButton "ShowCalendar", "E6:F6", sh.Range("V5").Value2 = 1
-    PositionButton "UpdateVisitStatus", "D11:F11", sh.Range("V6").Value2 = 1 And Not editing
-    PositionButton "StartChange", "B11:C11", sh.Range("V6").Value2 = 1 And (editing Or Val(W(1).Range("B7").Value2) > 0)
+    PositionButton "CancelVisit", "D11:F11", sh.Range("V6").Value2 = 1 And Not editing
+    PositionButton "StartChange", IIf(editing, "D23:F23", "B11:C11"), editing Or (sh.Range("V6").Value2 = 1 And Val(W(1).Range("B7").Value2) > 0)
     sh.Buttons("StartChange").Caption = IIf(editing, "変更をやめる", "予約を変更")
-    PositionButton "RegisterVisit", "B23:F23", sh.Range("V10").Value2 = 1
+    PositionButton "RegisterVisit", IIf(editing, "B23:C23", "B23:F23"), editing Or ready
+    With sh.Buttons("RegisterVisit")
+        .Enabled = ready
+        .Font.Color = IIf(ready, RGB(0, 0, 0), RGB(145, 145, 145))
+    End With
     Dim countNames As Long, idx As Long, actions As Variant, areas As Variant
     If sh.Range("V5").Value2 <> 1 And sh.Range("B4").Value2 <> "" Then countNames = Val(W(1).Range("D4").Value2)
     If countNames < 2 Then countNames = 0
