@@ -200,9 +200,9 @@ const changeID="'受付'!$X$4";
 const futureEffective='($B$7-IF('+changeID+'>0,1,0))';
 const occupancy=(a,b)=>['予約済み','実施済み'].map(status=>'COUNTIFS('+V('D')+',$B$10,'+V('G')+',$F$6,'+V('E')+',"<"&'+b+','+V('F')+',">"&'+a+','+V('J')+',"'+status+'")').join('+')+'-IF('+changeID+'>0,COUNTIFS('+V('A')+','+changeID+','+V('D')+',$B$10,'+V('G')+',$F$6,'+V('E')+',"<"&'+b+','+V('F')+',">"&'+a+','+V('J')+',"予約済み"),0)';
 function decision(a,b){
- return '=IFERROR(IF(NOT('+valid+'),"対象者未選択",IF(OR($H$6="入院中",$H$6="退所済み",$H$6="死亡"),"対象者状態で不可",IF(NOT(AND(ISNUMBER($B$10),ISNUMBER('+a+'),ISNUMBER('+b+'),'+a+'>=0,'+b+'<=1,'+b+'>'+a+',$B$10+'+a+'>=NOW())),"日時入力確認",IF(OR($U$8<>1,$B$10>$U$6,$B$10<>INT($B$10)),"予約可能期間外",IF($H$6="看取り","可能（看取り）",IF($H$6<>"通常","状態不明",IF('+slot(a,b)+'<>1,"基本枠不一致",IF('+open(a,b)+'=0,"営業時間外",IF('+close(a,b)+'>0,"日時除外",IF('+futureEffective+'>='+max+',"未来予約あり",IF(AND($D$7<>"",$B$10<$H$7),"面会間隔不足",IF(('+occupancy(a,b)+')>='+capacity(a,b)+',"満枠","可能")))))))))))),"設定・データ確認")';
+ return '=IFERROR(IF(NOT('+valid+'),"対象者未選択",IF(OR($H$6="入院中",$H$6="退所済み",$H$6="死亡"),"対象者状態で不可",IF(NOT(AND(ISNUMBER($B$10),ISNUMBER('+a+'),ISNUMBER('+b+'),'+a+'>=0,'+b+'<=1,'+b+'>'+a+',$B$10+'+a+'>=NOW())),"日時入力確認",IF(OR($U$8<>1,$B$10>$U$6,$B$10<>INT($B$10)),"予約可能期間外",IF($H$6="看取り","可能（看取り）",IF($H$6<>"通常","状態不明",IF('+slot(a,b)+'<>1,"基本枠不一致",IF('+open(a,b)+'=0,"営業時間外",IF('+close(a,b)+'>0,"日時除外",IF($F$7>0,"過去未確定あり",IF('+futureEffective+'>='+max+',"未来予約あり",IF(AND($D$7<>"",$B$10<$H$7),"面会間隔不足",IF(('+occupancy(a,b)+')>='+capacity(a,b)+',"満枠","可能"))))))))))))),"設定・データ確認")';
 }
-f(ui,'L7','=IFERROR(IF(NOT('+valid+'),"対象者未選択",IF(OR($U$8<>1,$U$6<TODAY()),"予約可能期間なし",IF($H$6="看取り","随時可（看取り）",IF($H$6<>"通常","対象者状態で不可",IF('+futureEffective+'>='+max+',"未来予約あり",""))))),"設定・データ確認")');
+f(ui,'L7','=IFERROR(IF(NOT('+valid+'),"対象者未選択",IF(OR($U$8<>1,$U$6<TODAY()),"予約可能期間なし",IF($H$6="看取り","随時可（看取り）",IF($H$6<>"通常","対象者状態で不可",IF($F$7>0,"過去未確定あり",IF('+futureEffective+'>='+max+',"未来予約あり","")))))),"設定・データ確認")');
 f(ui,'B11',decision('$D$10','$F$10'));
 for(let r=40;r<=239;r++){f(ui,'E'+r,'=IF(A'+r+'="","",'+decision('B'+r,'C'+r).slice(1)+')');f(ui,'F'+r,'=IF(A'+r+'="","",'+occupancy('B'+r,'C'+r)+')')}
 // Rolling calendar: TODAY through the day before the same calendar date next month.
@@ -322,7 +322,7 @@ label('A6','既存予約');
 out('B6:D6','=IF('+e('L6')+'="","",IF('+e('B7')+'=0,"今後の予約なし",TEXT('+e('G17')+',"m/d")&" "&TEXT('+e('H17')+',"hh:mm")&"～"&TEXT('+e('I17')+',"hh:mm")&IF('+e('B7')+'>1," 他 "&('+e('B7')+'-1)&" 件","")))');
 link('E6:F6','対象者の予定');
 label('A7','受付判定');
-out('B7:F7','=IF(V5=0,"",IF($X$4>0,"予約変更中（元の予約は確定まで維持）",IF(V7=1,IF(V8=1,"新規予約受付可能（看取り）","新規予約受付可能"),IF('+e('L7')+'="未来予約あり","予約上限です。予約を選んで変更またはキャンセルできます",IF('+e('L7')+'="対象者状態で不可","新規予約不可："&'+e('H6')+','+e('L7')+')))))');
+out('B7:F7','=IF(V5=0,"",IF('+e('L7')+'="過去未確定あり","過去の面会の実績が未確定です。「本日の予定」で済または来訪なしを記録してください",IF($X$4>0,"予約変更中（元の予約は確定まで維持）",IF(V7=1,IF(V8=1,"新規予約受付可能（看取り）","新規予約受付可能"),IF('+e('L7')+'="未来予約あり","予約上限です。予約を選んで変更またはキャンセルできます",IF('+e('L7')+'="対象者状態で不可","新規予約不可："&'+e('H6')+','+e('L7')+'))))))');
 guide.getRange('B7:F7').conditionalFormats.addCustom('=$V$7=1',{fill:'#D9F0DC',font:{bold:true,color:'#17602B'}});
 guide.getRange('B7:F7').conditionalFormats.addCustom('=AND($V$5=1,$V$7=0)',{fill:'#FCE9E7',font:{bold:true,color:'#A12820'}});
 guide.getRange('A7:F7').format.rowHeight=30;

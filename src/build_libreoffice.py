@@ -204,9 +204,11 @@ def embed():
             z.writestr(entry,data)
         z.write(ROOT/"src/lo_adapter.py","Scripts/python/lo_adapter.py",compress_type=zipfile.ZIP_DEFLATED)
     os.replace(tmp,OUT)
-def main():
+def main(out=None):
+    """Build the Calc workbook at out (default: 面会管理.ods next to src/)."""
     global OUT
-    final_out=OUT
+    final_out=Path(out) if out else OUT
+    OUT=final_out
     started=time.monotonic()
     with tempfile.TemporaryDirectory() as t:
         name="visit"+str(os.getpid())

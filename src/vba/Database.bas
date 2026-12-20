@@ -1388,6 +1388,7 @@ Public Sub StartChange()
     If Val(W(8).Range(ChangeIdCell).Value2) > 0 Then
         ClearChange: ClearDraft: RefreshNext: Exit Sub
     End If
+    If Val(W(1).Range("F7").Value2) > 0 And W(1).Range("H6").Value2 <> "看取り" Then Err.Raise 5, , "過去の面会の実績が未確定です。「本日の予定」で済または来訪なしを記録してから変更してください。"
     rid = PositiveInt(W(1).Range("B13").Value2)
     hit = Application.Match(rid, W(5).Range("A8:A" & LastRow(5)), 0)
     If IsError(hit) Then Err.Raise 5, , "予約を選択してください。"

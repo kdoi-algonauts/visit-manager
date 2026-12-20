@@ -1057,6 +1057,8 @@ def start_change(*args):
     guard();ensure_saved();guard_selection()
     if cell(7,RECEPTION["ChangeIdCell"]).Value:
         clear_change();clear_draft();refresh_next();return
+    if cell(0,"F7").Value>0 and cell(0,"H6").String!="看取り":
+        raise ValueError("過去の面会の実績が未確定です。「本日の予定」で済または来訪なしを記録してから変更してください。")
     rid=positive(cell(0,"B13").Value)
     old=next((r for r in raw_rows(3) if r[0]==rid and r[1]==cell(0,"L6").Value and r[9]=="予約済み" and r[3]>=date_serial(date.today())),None)
     if old is None:raise ValueError("変更する未来予約を選択してください。")
