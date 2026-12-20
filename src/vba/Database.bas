@@ -46,12 +46,12 @@ Private Function NCols(ByVal n As Long) As Long
     NCols = Choose(n - 1, 6, 9, 3, 12)
 End Function
 Private Function DbPath(ByVal n As Long) As String
-    If Len(ThisWorkbook.Path) = 0 Or InStr(ThisWorkbook.Path, "://") > 0 Then Err.Raise 5, , "Local/shared folder required."
+    If Len(ThisWorkbook.Path) = 0 Or InStr(ThisWorkbook.Path, "://") > 0 Then Err.Raise 5, , "ブックをローカルまたは共有フォルダーに置いてから開いてください。"
     DbPath = ThisWorkbook.Path & "\db\" & DbName(n)
 End Function
 Private Sub GuardWrite()
-    If ThisWorkbook.ReadOnly Then Err.Raise 5, , "Read-only workbook: CSV update disabled."
-    If Not loaded Then Err.Raise 5, , "Load CSV files first."
+    If ThisWorkbook.ReadOnly Then Err.Raise 5, , "読み取り専用で開いているため、DBに保存できません。"
+    If Not loaded Then Err.Raise 5, , "DBが読み込まれていません。「DB再読込」を押してください。"
 End Sub
 Private Function ReadText(ByVal p As String) As String
     Dim st As Object
@@ -87,18 +87,18 @@ Private Function ParseLine(ByVal s As String, ByVal count As Long) As Variant
             End If
         ElseIf ch = "," Then
             j = j + 1
-            If j > count Then Err.Raise 5, , "Too many CSV columns."
+            If j > count Then Err.Raise 5, , "CSVの列が多すぎます。"
             fin = False
         ElseIf fin Then
-            Err.Raise 5, , "Invalid CSV quoting."
+            Err.Raise 5, , "CSVの引用符が正しくありません。"
         ElseIf ch = """" Then
-            If Len(f(j)) Then Err.Raise 5, , "Invalid quote."
+            If Len(f(j)) Then Err.Raise 5, , "CSVの引用符が正しくありません。"
             q = True
         Else
             f(j) = f(j) & ch
         End If
     Next
-    If q Or j <> count Then Err.Raise 5, , "Invalid CSV line."
+    If q Or j <> count Then Err.Raise 5, , "CSVの行の形式が正しくありません。"
     ParseLine = f
 End Function
 Private Function DateCol(ByVal n As Long, ByVal c As Long) As Boolean
@@ -121,24 +121,24 @@ Private Function StatusText(ByVal s As String, ByVal toLabel As Boolean) As Stri
             If s = labels(i) Then StatusText = codes(i): Exit Function
         End If
     Next
-    Err.Raise 5, , "Unknown status: " & s
+    Err.Raise 5, , "不明な状態です: " & s
 End Function
 Private Function StatusCol(ByVal n As Long, ByVal c As Long) As Boolean
     StatusCol = (n = 2 And c = ResidentStatus) Or (n = 5 And c = 10)
 End Function
 Private Function PositiveInt(ByVal v As Variant) As Long
-    If Not IsNumeric(v) Then Err.Raise 5, , "Integer required."
-    If CDbl(v) < 1 Or CDbl(v) > 2147483646# Or CDbl(v) <> Fix(CDbl(v)) Then Err.Raise 5, , "Positive integer required."
+    If Not IsNumeric(v) Then Err.Raise 5, , "整数を入力してください。"
+    If CDbl(v) < 1 Or CDbl(v) > 2147483646# Or CDbl(v) <> Fix(CDbl(v)) Then Err.Raise 5, , "1以上の整数を入力してください。"
     PositiveInt = CLng(v)
 End Function
 Private Function SafeString(ByVal v As Variant) As String
     Dim s As String
-    If IsError(v) Then Err.Raise 5, , "Cell error."
+    If IsError(v) Then Err.Raise 5, , "セルにエラー値があります。"
     s = CStr(v)
-    If InStr(s, vbCr) Or InStr(s, vbLf) Or InStr(s, vbTab) Then Err.Raise 5, , "Line breaks and tabs are not permitted."
-    If Len(s) > 250 Then Err.Raise 5, , "Text too long."
+    If InStr(s, vbCr) Or InStr(s, vbLf) Or InStr(s, vbTab) Then Err.Raise 5, , "改行やタブは使えません。"
+    If Len(s) > 250 Then Err.Raise 5, , "文字数が多すぎます（250文字まで）。"
     If Len(Trim$(s)) > 0 Then
-        If InStr("=+-@", Left$(Trim$(s), 1)) > 0 Then Err.Raise 5, , "Formula-like input not permitted."
+        If InStr("=+-@", Left$(Trim$(s), 1)) > 0 Then Err.Raise 5, , "先頭が = + - @ の入力は使えません。"
     End If
     SafeString = s
 End Function
@@ -146,14 +146,14 @@ Private Function Decode(ByVal n As Long, ByVal c As Long, ByVal s As String) As 
     Dim x As Date, h As Long, m As Long
     If Len(s) = 0 Then Decode = Empty: Exit Function
     If DateCol(n, c) Then
-        If Not s Like "####-##-##" Then Err.Raise 5, , "Date must be yyyy-mm-dd."
+        If Not s Like "####-##-##" Then Err.Raise 5, , "日付は yyyy-mm-dd の形式にしてください。"
         x = DateSerial(CInt(Left$(s, 4)), CInt(Mid$(s, 6, 2)), CInt(Right$(s, 2)))
-        If Format$(x, "yyyy-mm-dd") <> s Then Err.Raise 5, , "Invalid date."
+        If Format$(x, "yyyy-mm-dd") <> s Then Err.Raise 5, , "日付が正しくありません。"
         Decode = CDbl(x)
     ElseIf TimeCol(n, c) Then
-        If Not s Like "##:##" Then Err.Raise 5, , "Time must be hh:mm."
+        If Not s Like "##:##" Then Err.Raise 5, , "時刻は hh:mm の形式にしてください。"
         h = CLng(Left$(s, 2)): m = CLng(Right$(s, 2))
-        If h > 24 Or m > 59 Or (h = 24 And m > 0) Then Err.Raise 5, , "Invalid time."
+        If h > 24 Or m > 59 Or (h = 24 And m > 0) Then Err.Raise 5, , "時刻が正しくありません。"
         Decode = (h * 60 + m) / 1440#
     ElseIf IntCol(n, c) Then
         Decode = PositiveInt(s)
@@ -167,17 +167,17 @@ Private Function Decode(ByVal n As Long, ByVal c As Long, ByVal s As String) As 
 End Function
 Private Function Encode(ByVal n As Long, ByVal c As Long, ByVal v As Variant) As String
     Dim mins As Long
-    If IsError(v) Then Err.Raise 5, , "Cell error."
+    If IsError(v) Then Err.Raise 5, , "セルにエラー値があります。"
     If Len(CStr(v)) = 0 Then Exit Function
     If DateCol(n, c) Then
-        If Not IsNumeric(v) Then Err.Raise 5, , "Enter an Excel date."
-        If CDbl(v) <> Fix(CDbl(v)) Or CDbl(v) < 61 Then Err.Raise 5, , "Invalid date."
+        If Not IsNumeric(v) Then Err.Raise 5, , "日付を入力してください。"
+        If CDbl(v) <> Fix(CDbl(v)) Or CDbl(v) < 61 Then Err.Raise 5, , "日付が正しくありません。"
         Encode = Format$(CDate(v), "yyyy-mm-dd")
     ElseIf TimeCol(n, c) Then
-        If Not IsNumeric(v) Then Err.Raise 5, , "Enter an Excel time."
-        If CDbl(v) < 0 Or CDbl(v) > 1 Then Err.Raise 5, , "Invalid time."
+        If Not IsNumeric(v) Then Err.Raise 5, , "時刻を入力してください。"
+        If CDbl(v) < 0 Or CDbl(v) > 1 Then Err.Raise 5, , "時刻が正しくありません。"
         mins = CLng(CDbl(v) * 1440#)
-        If Abs(CDbl(v) * 1440# - mins) > 0.000001 Then Err.Raise 5, , "Minute precision required."
+        If Abs(CDbl(v) * 1440# - mins) > 0.000001 Then Err.Raise 5, , "時刻は分単位で入力してください。"
         Encode = Format$(mins \ 60, "00") & ":" & Format$(mins Mod 60, "00")
     ElseIf IntCol(n, c) Then
         Encode = CStr(PositiveInt(v))
@@ -199,15 +199,15 @@ Private Sub ValidateRow(ByVal n As Long, ByVal a As Variant)
         If InStr("|ALL|従来|ユニット|", "|" & a(6) & "|") = 0 Then Err.Raise 5, , "Affiliation invalid."
         If InStr("|open|slot|closed|", "|" & a(7) & "|") = 0 Then Err.Raise 5, , "Rule type invalid."
         If a(7) = "slot" Then
-            If a(6) = "ALL" Or a(8) = "" Then Err.Raise 5, , "slot requires explicit affiliation and positive capacity."
+            If a(6) = "ALL" Or a(8) = "" Then Err.Raise 5, , "slot には所属（ALL以外）と組数を入力してください。"
         ElseIf a(8) <> "" Then
-            Err.Raise 5, , "Capacity applies to slot only."
+            Err.Raise 5, , "組数は slot の行だけに入力します。"
         End If
     ElseIf n = 4 Then
         Select Case a(1)
             Case "min_gap_days"
-                If Not IsNumeric(a(2)) Then Err.Raise 5, , "Gap invalid."
-                If CDbl(a(2)) < 0 Or CDbl(a(2)) <> Fix(CDbl(a(2))) Then Err.Raise 5, , "Gap invalid."
+                If Not IsNumeric(a(2)) Then Err.Raise 5, , "面会間隔は0以上の整数にしてください。"
+                If CDbl(a(2)) < 0 Or CDbl(a(2)) <> Fix(CDbl(a(2))) Then Err.Raise 5, , "面会間隔は0以上の整数にしてください。"
             Case "max_future_bookings"
                 Call PositiveInt(a(2))
             Case "relationship_options"
@@ -225,9 +225,9 @@ Private Sub ValidateRow(ByVal n As Long, ByVal a As Variant)
                     parsedDate = Decode(5, 4, a(2))
                 End If
             Case "gap_mode"
-                If a(2) <> "clear_days" And a(2) <> "date_difference" Then Err.Raise 5, , "Gap mode invalid."
+                If a(2) <> "clear_days" And a(2) <> "date_difference" Then Err.Raise 5, , "間隔の数え方は clear_days か date_difference です。"
             Case Else
-                Err.Raise 5, , "Unknown policy key."
+                Err.Raise 5, , "制約設定に不明なキーがあります。"
         End Select
     ElseIf n = 5 Then
         If a(2) = "" Or a(3) = "" Or a(4) = "" Or a(5) = "" Or a(6) = "" Or a(5) >= a(6) Or a(9) = "" Then Err.Raise 5, , "Incomplete reservation."
@@ -246,14 +246,14 @@ Private Function Canonical(ByVal n As Long) As String
     For r = 1 To UBound(x, 1)
         If Application.CountA(W(n).Range(W(n).Cells(r + 7, 1), W(n).Cells(r + 7, NCols(n)))) > 0 Then
             For c = 1 To NCols(n)
-                If W(n).Cells(r + 7, c).HasFormula Then Err.Raise 5, , "Formula in DB input."
+                If W(n).Cells(r + 7, c).HasFormula Then Err.Raise 5, , "DBの入力欄に数式は使えません。"
                 If n = 4 And c = 2 And x(r, 1) = "booking_end_date" Then
                     a(c) = Encode(5, 4, x(r, c))
                 Else
                     a(c) = Encode(n, c, x(r, c))
                 End If
             Next
-            If a(1) = "" Or ids.Exists(a(1)) Then Err.Raise 5, , "Missing or duplicate ID/key."
+            If a(1) = "" Or ids.Exists(a(1)) Then Err.Raise 5, , "IDまたはキーが空欄か重複しています。"
             ids.Add a(1), True
             ValidateRow n, a
             For c = 1 To NCols(n)
@@ -349,13 +349,13 @@ End Sub
 Private Sub ReadDb(ByVal n As Long)
     Dim lines As Variant, f As Variant, x() As Variant, i As Long, c As Long, r As Long
     lines = Split(Replace(ReadText(DbPath(n)), vbCrLf, vbLf), vbLf)
-    If lines(0) <> Header(n) Then Err.Raise 5, , "Header mismatch: " & DbName(n)
+    If lines(0) <> Header(n) Then Err.Raise 5, , "CSVの見出し（列名・列順）が違います: " & DbName(n)
     ReDim x(1 To LastRow(n) - 7, 1 To NCols(n))
     For i = 1 To UBound(lines)
         If lines(i) = "" And i = UBound(lines) Then Exit For
         f = ParseLine(CStr(lines(i)), NCols(n))
         r = r + 1
-        If r > UBound(x, 1) Then Err.Raise 5, , "Row limit exceeded."
+        If r > UBound(x, 1) Then Err.Raise 5, , "行数の上限を超えています。"
         For c = 1 To NCols(n)
             If n = 4 And c = 2 And f(1) = "booking_end_date" Then
                 x(r, c) = Decode(5, 4, f(c))
@@ -408,10 +408,10 @@ Failed:
     On Error Resume Next
     RefreshUI
     On Error GoTo 0
-    MsgBox "CSV load failed: " & why, vbCritical
+    MsgBox "DBを読み込めませんでした: " & why, vbCritical
 End Sub
 Public Sub ReloadAll()
-    If MsgBox("Discard unsaved data edits and reload?", vbYesNo) = vbYes Then LoadAll
+    If MsgBox("保存していない編集を破棄して、DBを読み込み直しますか？", vbYesNo) = vbYes Then LoadAll
 End Sub
 Private Sub SaveDb(ByVal n As Long)
     Dim reason As String, j As Long
@@ -442,14 +442,14 @@ Private Sub SaveDbLocked(ByVal n As Long)
     If Len(Dir(old)) > 0 Then old = old & "." & CStr(CLng(Timer * 1000))
     FileCopy p, old
     WriteText tmp, s
-    If ReadText(tmp) <> s Then Err.Raise 5, , "Temporary CSV verification failed."
-    If MoveFileExW(StrPtr(tmp), StrPtr(p), 9) = 0 Then Err.Raise 5, , "Could not replace CSV."
+    If ReadText(tmp) <> s Then Err.Raise 5, , "一時CSVの確認に失敗しました。保存は行っていません。"
+    If MoveFileExW(StrPtr(tmp), StrPtr(p), 9) = 0 Then Err.Raise 5, , "CSVを置き換えられませんでした。保存は行っていません。"
     snapshots(n) = s
 End Sub
 Private Sub CheckSaved()
     Dim n As Long
     For n = 2 To 5
-        If Canonical(n) <> snapshots(n) Then Err.Raise 5, , "Unsaved DB edit: " & DbName(n)
+        If Canonical(n) <> snapshots(n) Then Err.Raise 5, , "保存していないDBの編集があります: " & DbName(n)
     Next
 End Sub
 Public Sub SaveCurrent()
@@ -476,7 +476,7 @@ Public Sub SaveCurrent()
     Else
         RefreshNext
     End If
-    MsgBox "DB saved.", vbInformation
+    MsgBox "DBに保存しました。", vbInformation
     Exit Sub
 Failed:
     autoBusy = False
@@ -487,7 +487,7 @@ Private Function NewRow(ByVal n As Long) As Long
     For r = 8 To LastRow(n)
         If Application.CountA(W(n).Range(W(n).Cells(r, 1), W(n).Cells(r, NCols(n)))) = 0 Then NewRow = r: Exit Function
     Next
-    Err.Raise 5, , "DB row limit reached."
+    Err.Raise 5, , "行数の上限に達しました。管理者へ連絡してください。"
 End Function
 Private Function NextId(ByVal n As Long) As Long
     NextId = PositiveInt(Application.Max(W(n).Range("A8:A" & LastRow(n))) + 1)
@@ -518,7 +518,7 @@ Public Sub RegisterVisit()
     If W(8).Range("V10").Value2 <> 1 Then Exit Sub
     Dim result As String, r As Long, n As Long, why As String, changeId As Long, oldRow As Long, hit As Variant
     result = W(1).Range("B11").Value2
-    If result <> "可能" And result <> "可能（看取り）" Then Err.Raise 5, , "Not available: " & result
+    If result <> "可能" And result <> "可能（看取り）" Then Err.Raise 5, , "予約できません: " & result
     n = PositiveInt(W(1).Range("J10").Value2)
     Dim relation As String, limit As Long
     limit = PositiveInt(PolicySetting("max_visitors"))
@@ -1111,7 +1111,7 @@ End Sub
 Private Function CsvRows(ByVal n As Long) As Collection
     Dim lines As Variant, i As Long, a As Variant, result As New Collection
     lines = Split(Replace(ReadText(DbPath(n)), vbCrLf, vbLf), vbLf)
-    If lines(0) <> Header(n) Then Err.Raise 5, , "CSV header mismatch."
+    If lines(0) <> Header(n) Then Err.Raise 5, , "CSVの見出し（列名・列順）が違います。"
     For i = 1 To UBound(lines)
         If Len(lines(i)) > 0 Then
             a = ParseLine(CStr(lines(i)), NCols(n))
@@ -1150,7 +1150,7 @@ Public Sub BackupNow()
         names.Add a(1), a(2)
     Next
     For Each a In visits
-        If Not names.Exists(a(2)) Then Err.Raise 5, , "Unknown resident in reservation."
+        If Not names.Exists(a(2)) Then Err.Raise 5, , "予約の入居者IDが入居者一覧にありません。"
         If a(10) = "completed" And CDate(Decode(5, 4, CStr(a(4)))) <= Date Then
             If Not last.Exists(a(2)) Then last.Add a(2), a(4)
             If a(4) > last(a(2)) Then last(a(2)) = a(4)
@@ -1248,12 +1248,12 @@ Public Sub BackupNow()
     Application.DisplayAlerts = False
     b.SaveAs tmp, xlOpenXMLWorkbook
     b.Close False: Set b = Nothing
-    If FileLen(tmp) = 0 Then Err.Raise 5, , "Empty XLSX."
+    If FileLen(tmp) = 0 Then Err.Raise 5, , "閲覧用XLSXが空です。"
     Set b = Workbooks.Open(Filename:=tmp, UpdateLinks:=0, ReadOnly:=True)
-    If b.Worksheets.Count <> 4 Then Err.Raise 5, , "Backup workbook verification failed."
+    If b.Worksheets.Count <> 4 Then Err.Raise 5, , "閲覧用XLSXの確認に失敗しました。"
     b.Close False: Set b = Nothing
     FileCopy tmp, daily & "\面会予定.xlsx"
-    If MoveFileExW(StrPtr(tmp), StrPtr(root & "\面会予定_最新.xlsx"), 9) = 0 Then Err.Raise 5, , "Backup replace failed."
+    If MoveFileExW(StrPtr(tmp), StrPtr(root & "\面会予定_最新.xlsx"), 9) = 0 Then Err.Raise 5, , "閲覧用XLSXを置き換えられませんでした。"
     PruneDaily root & "\daily"
     Application.DisplayAlerts = oldAlerts
     W(8).Range("C2").Value2 = "最終出力 " & Format$(Now, "mm/dd hh:nn")
@@ -1288,7 +1288,7 @@ Public Sub ShowToday()
             showPast = x(r, 4) < CDbl(Date) And (x(r, 10) = "予約済み" Or (todayTouched.Exists(CStr(x(r, 1))) And (x(r, 10) = "実施済み" Or x(r, 10) = "来訪なし")))
             If (x(r, 4) = CDbl(Date) And (x(r, 10) = "予約済み" Or x(r, 10) = "実施済み" Or x(r, 10) = "来訪なし")) Or showPast Then
                 hit = Application.Match(x(r, 2), W(2).Range("A8:A507"), 0)
-                If IsError(hit) Then Err.Raise 5, , "Unknown resident."
+                If IsError(hit) Then Err.Raise 5, , "入居者が見つかりません。"
                 state = x(r, 18)
                 pending = "○ 未": done = "○ 済"
                 If x(r, 10) = "予約済み" Then pending = "● 未"

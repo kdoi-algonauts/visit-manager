@@ -8,7 +8,7 @@
 
 | 選択 | 結果 |
 |---|---|
-| はい | サンプルCSVを4つとも `db` にコピーします。架空の予約が含まれるため試用専用です。 |
+| はい | サンプルCSVを4つとも `db` にコピーします。予約の日付は今週に合わせて週単位で移します。架空の予約が含まれるため試用専用です。 |
 | いいえ | `db` に空の入居者・予約と基本の時間枠・制約を用意します。`sample_data` の例を参考に入居者管理・日時管理・制約設定を確認し、各画面で「DB保存」を押してください。 |
 | キャンセル | 初回設定を中止します。 |
 
@@ -115,11 +115,11 @@ Gitには本番CSV、バックアップ、生成済みODS/XLSMを入れない。
 
 ### Git clone直後の試用
 
-初回のみ、db/ が存在しないことを確認して架空データをコピーする。既存の運用DBには実行しない。
+初回のみ、db/ が存在しないことを確認して架空データを作る。`src/sample_db.py` は予約の日付を今週に合わせて週単位で移す。既存の運用DBには実行しない。
 
 ```bash
 git clone https://github.com/kdoi-algonauts/visit-manager.git
 cd visit-manager
-if [ ! -e db ]; then cp -r sample_data db; fi
+if [ ! -e db ]; then python3 src/sample_db.py db; fi
 /usr/bin/python3 src/build_libreoffice.py
 ```

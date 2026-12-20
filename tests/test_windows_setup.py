@@ -1,6 +1,8 @@
 """Exercise the installer on a disposable copy, substituting only COM calls."""
+import csv
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -8,6 +10,8 @@ from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
 PS = shutil.which('pwsh') or shutil.which('powershell')
+sys.path.insert(0, str(ROOT / 'src'))
+import sample_db
 
 
 @unittest.skipUnless(PS, 'PowerShell is required')
@@ -45,9 +49,14 @@ class SetupTests(unittest.TestCase):
     def files(self):
         return {p.name: p.read_bytes() for p in self.db.glob('*.csv')}
 
+    def rows(self, folder):
+        return {p.name: list(csv.reader(p.open(encoding='utf-8-sig', newline=''))) for p in folder.glob('*.csv')}
+
     def test_sample_and_upgrade(self):
         self.install(6)
-        self.assertEqual(self.files(), {p.name:p.read_bytes() for p in (ROOT/'sample_data').glob('*.csv')})
+        expected = self.root / 'expected'
+        sample_db.create(expected)  # same week shift as the installer
+        self.assertEqual(self.rows(self.db), self.rows(expected))
         self.book.write_bytes(b'previous')
         with (self.db / 'resident_master.csv').open('ab') as f:
             f.write(b'local data')

@@ -39,7 +39,8 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 $archive = [IO.Compression.ZipFile]::OpenRead($built)
 try {
     foreach ($part in 'xl/workbook.xml','xl/vbaProject.bin') {
-        if ($archive.GetEntry($part).Length -le 0) { throw 'Excelファイルの作成に失敗しました。' }
+        $entry = $archive.GetEntry($part)
+        if ($null -eq $entry -or $entry.Length -le 0) { throw 'Excelファイルの作成に失敗しました。' }
     }
 } finally { $archive.Dispose() }
 
@@ -53,8 +54,28 @@ try {
         $fresh = Join-Path $stage 'db'
         [void][IO.Directory]::CreateDirectory($fresh)
         if ($choice -eq 6) {
+            # The sample dates are written around $sampleAnchor. Move them forward by whole weeks
+            # (weekday rules stay valid) so a trial today still shows upcoming and recent visits.
+            # Keep in step with SAMPLE_ANCHOR in src/sample_db.py.
+            $sampleAnchor = [datetime]'2026-12-19'
+            $shift = [Math]::Max(0, [Math]::Floor(((Get-Date).Date - $sampleAnchor).TotalDays / 7) * 7)
+            $dateColumn = @{ 'visit_reservations.csv' = 3; 'visit_schedule.csv' = 1 }
             foreach ($csv in (Get-ChildItem -LiteralPath $sample -Filter '*.csv' -File)) {
-                [IO.File]::Copy($csv.FullName,(Join-Path $fresh $csv.Name))
+                $target = Join-Path $fresh $csv.Name
+                if ($shift -eq 0 -or -not $dateColumn.ContainsKey($csv.Name)) {
+                    [IO.File]::Copy($csv.FullName,$target)
+                    continue
+                }
+                $column = $dateColumn[$csv.Name]
+                $lines = [IO.File]::ReadAllLines($csv.FullName,[Text.Encoding]::UTF8)
+                for ($i = 1; $i -lt $lines.Length; $i++) {
+                    $fields = $lines[$i].Split(',')
+                    if ($fields[$column] -match '^\d{4}-\d{2}-\d{2}$') {
+                        $fields[$column] = ([datetime]::ParseExact($fields[$column],'yyyy-MM-dd',[Globalization.CultureInfo]::InvariantCulture)).AddDays($shift).ToString('yyyy-MM-dd',[Globalization.CultureInfo]::InvariantCulture)
+                        $lines[$i] = $fields -join ','
+                    }
+                }
+                [IO.File]::WriteAllLines($target,$lines,(New-Object Text.UTF8Encoding($true)))
             }
             Write-Host 'サンプルの入居者・予約が入っています。本番の面会には使用しないでください。'
         } else {
