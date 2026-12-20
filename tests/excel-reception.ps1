@@ -103,6 +103,13 @@ try {
     $guide.Range('B15').Value2 = [datetime]::Today.AddDays(1).ToOADate()
     Assert-Picker B16 2
     Assert-Layout
+    if (!$guide.Rows.Item(5).Hidden -or $guide.Range('B4').Value2 -notlike '*従来*通常*') { throw 'Canonical resident label missing' }
+    foreach ($r in 16,19,20,21,22,23,109) {
+        if (!$guide.Rows.Item($r).Hidden) { throw "Redundant row $r visible" }
+    }
+    if ($guide.Rows.Item(110).Hidden -or $guide.Shapes.Item('RegisterVisit').Visible -or $guide.Range('A110').Text -ne '時間枠を選択してください') { throw 'Initial guide missing' }
+    $stableTop = @{}
+    foreach ($r in 29,98,99,104,105,110) { $stableTop[$r] = $guide.Rows.Item($r).Top }
     if ($guide.Range('E29').Text -notlike '*13:00～13:30*') { throw 'Time slot display is incomplete' }
     $guide.Range('B16').Value2 = '13:00～13:30'
     if (!$guide.Range('B16').Validation.Value -or
@@ -110,12 +117,17 @@ try {
         [math]::Abs([double]$engine.Range('F10').Value2 - 13.5/24) -gt 0.000001) {
         throw 'Slot did not resolve to the expected times'
     }
+    if ($guide.Range('A110').Text -ne '続柄を選択してください') { throw 'Relation guidance missing' }
     Assert-Picker B20 7
     Assert-Picker B21 3
     $guide.Range('B20').Value2 = '子'
+    if ($guide.Range('A110').Text -ne '人数を選択してください' -or $guide.Shapes.Item('RegisterVisit').Visible) { throw 'Visitors guidance missing' }
     $guide.Range('B21').Value2 = [double]2
     Assert-Layout
     if (!$guide.Shapes.Item('RegisterVisit').Visible) { throw 'Confirmation hidden' }
+    foreach ($r in $stableTop.Keys) {
+        if ([math]::Abs($guide.Rows.Item($r).Top - $stableTop[$r]) -gt 0.5) { throw "Row $r moved on selection" }
+    }
     $guide.Range('B15').Value2 = [datetime]::Today.AddDays(2).ToOADate()
     Assert-Picker B16 2
     if ($guide.Range('B16').Value2 -or $guide.Shapes.Item('RegisterVisit').Visible) { throw 'Stale slot' }

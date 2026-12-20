@@ -536,7 +536,7 @@ def confirm(message):
 
 # The spreadsheet owns all decision flags; this mapping only controls layout.
 UI_GROUPS=(("V5",6,7),("V6",8,11),("V5",12,12),("V7",13,15),("V11",16,16),("V8",17,18),("V7",19,19),("V9",20,22),("V10",23,23))
-UI_BUTTONS={"calendar_view":("V5","E6:F6"),"cancel_visit":("V6","D11:F11"),"start_change":("V6","B11:C11"),"register_visit":("V10","B23:F23")}
+UI_BUTTONS={"calendar_view":("V5","E6:F6"),"cancel_visit":("V6","D11:F11"),"start_change":("V6","B11:C11"),"register_visit":("V10","A110:D110")}
 
 QUICK_CHOICES={"choose_first":"A24:C24","choose_second":"D24:F24",
                "choose_third":"A25:C25","choose_fourth":"D25:F25"}
@@ -561,7 +561,7 @@ def update_choice_rows(s,flags,config):
     rows=s.Rows
     for kind,(first,physical,_,_) in CHOICE_LAYOUT.items():
         count,limit=config[kind]
-        active=flags["V11"] if kind=="slot" else flags["V9"] and count<=limit
+        active=flags["V11"] if kind=="slot" else flags["V7"] and count<=limit
         height=67 if kind=="slot" else 4
         for i in range(height):
             line=rows.getByIndex(first+i-1)
@@ -597,26 +597,27 @@ def refresh_ui():
         input_cell("B13").String=cell(7,"N40").String
     changing=bool(cell(7,RECEPTION["ChangeIdCell"]).String)
     candidates={} if flags["V5"] else name_choices()
+    s.Rows.getByIndex(4).IsVisible=not flags["V5"] and (not candidates or cell(0,"D4").Value>4)
     for idx,shown in ((23,len(candidates)>0),(24,len(candidates)>2)):
         line=s.Rows.getByIndex(idx)
         if line.IsVisible!=shown:line.IsVisible=shown
-    slots=s.getCellRangeByName("A27:F228").Rows
-    if slots.IsVisible!=flags["V11"]:slots.IsVisible=flags["V11"]
-    config=None
-    if cell(0,"B3").String=="READY":
-        config=choice_config()
-        update_choice_rows(s,flags,config)
-        s.Rows.getByIndex(108).IsVisible=flags["V9"]
-        s.Rows.getByIndex(109).IsVisible=flags["V10"] or changing
-        s.getCellRangeByName("A111:F228").Rows.IsVisible=False
+    for r in (27,28):s.Rows.getByIndex(r-1).IsVisible=flags["V11"]
+    config=choice_config() if cell(0,"B3").String=="READY" else {kind:(0,0) for kind in CHOICE_LAYOUT}
+    update_choice_rows(s,flags,config)
+    s.Rows.getByIndex(108).IsVisible=False
+    s.Rows.getByIndex(109).IsVisible=flags["V7"] or changing
+    s.getCellRangeByName("A111:F228").Rows.IsVisible=False
     for flag,first,last in UI_GROUPS:
         for row in range(first-1,last):
             obj=s.Rows.getByIndex(row)
             visible=flags[flag]
             if row in (8,10):visible=visible and not changing
             if row==9:visible=changing
-            if row==22:visible=visible or changing
-            if row==22 and config is not None:visible=False
+            if row in (18,21,22):visible=False
+            if row in (15,19,20):
+                kind={15:"slot",19:"relation",20:"visitors"}[row]
+                count,limit=config[kind]
+                visible=(flags["V11"] if kind=="slot" else flags["V7"]) and count>limit
             if obj.IsVisible!=visible:obj.IsVisible=visible
     # Calc form controls may not automatically follow hidden rows. Position
     # visible controls using their current cell bounds; collapse and disable
@@ -633,21 +634,24 @@ def refresh_ui():
         elif model.Name.startswith("choice_"):
             _,kind,i=model.Name.split("_")
             index=int(i);addr=choice_address(kind,index)
-            count,limit=config[kind] if config else (0,0)
-            shown=(flags["V11"] if kind=="slot" else flags["V9"]) and index<count<=limit
+            count,limit=config[kind]
+            shown=(flags["V11"] if kind=="slot" else flags["V7"]) and index<count<=limit
             if kind=="slot":shown=shown and cell(0,f"E{40+index}").String=="可能"
             model.Label=cell(7,addr.split(":")[0]).String if shown else ""
+            selected=model.Label.startswith("✓ ")
+            for prop,value in (("FontWeight",150.0 if selected else 100.0),("TextColor",0x1557A0 if selected else 0x222222),("BackgroundColor",0xC6E4FF if selected else 0xEEEEEE)):
+                try:model.setPropertyValue(prop,value)
+                except Exception:pass
         elif model.Name in UI_BUTTONS:
             flag,addr=UI_BUTTONS[model.Name];shown=flags[flag]
         else:continue
         if model.Name=="register_visit":
             model.Label="変更を確定" if changing else "予約を確定"
-            addr="B110:F110"
-            if changing:addr="B110:C110";shown=True
+            addr="A110:D110"
         if model.Name=="cancel_visit":shown=shown and not changing
         if model.Name=="start_change":
             model.Label="変更をやめる" if changing else "予約を変更"
-            if changing:addr="D110:F110";shown=True
+            if changing:addr="E110:F110";shown=True
             else:shown=shown and cell(0,"B7").Value>0
         rng=s.getCellRangeByName(addr)
         model.Enabled=shown and (model.Name!="register_visit" or flags["V10"])
@@ -952,6 +956,12 @@ def reset_name_input():
     cell(0,"O4").String=input_cell("B4").String
     clear_next()
     refresh_name_list()
+    if cell(0,"L6").Value>0 and cell(7,"V4").Value==0:
+        label=cell(7,"M17").String
+        if label:
+            input_cell("B4").String=label
+            cell(0,"O4").String=label
+            refresh_name_list()
     if cell(0,"L6").Value>0 and not cell(0,"L7").String:
         refresh_next()
     elif cell(7,"V8").Value==1:
@@ -1278,7 +1288,7 @@ def choose_reception(*args):
     calc()
     if kind=="slot":
         if cell(7,"V11").Value!=1 or cell(0,f"E{40+i}").String!="可能":return
-    elif cell(7,"V9").Value!=1:return
+    elif cell(7,"V7").Value!=1:return
     chosen=cell(7,f"{column}{40+i}")
     if kind=="visitors":input_cell(key).Value=chosen.Value
     else:input_cell(key).String=chosen.String
