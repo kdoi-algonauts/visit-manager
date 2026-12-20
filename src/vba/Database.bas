@@ -592,6 +592,38 @@ Private Sub ReadDb(ByVal n As Long)
     Next
     W(n).Range(W(n).Cells(8, 1), W(n).Cells(LastRow(n), NCols(n))).Value2 = x
 End Sub
+' Native Excel APIs handle Office enums, Single coordinates and FormulaArray.
+Private Sub PrepareExcelSheet(ByVal n As Long)
+    Dim sh As Worksheet, col As Long, span As Range, expression As String, hint As Shape
+    Set sh = W(n)
+    If n = 1 Then
+        For col = 38 To 45 ' AL:AS, one start/end histogram per column
+            Set span = sh.Cells(8, col).Resize(1441, 1)
+            expression = "=" & CStr(sh.Cells(5, col).Value2)
+            If Left$(expression, 11) <> "=FREQUENCY(" Then Err.Raise 5, , "定員計算の配列数式がありません。"
+            If Not span.Cells(1, 1).HasArray Then span.FormulaArray = expression
+            If span.Cells(1, 1).CurrentArray.Address <> span.Address Then Err.Raise 5, , "定員計算の範囲が不正です。"
+        Next
+    ElseIf n = 8 Then
+        On Error Resume Next
+        Set hint = sh.Shapes("DraftHint")
+        On Error GoTo 0
+        If hint Is Nothing Then
+            Set hint = sh.Shapes.AddTextbox(msoTextOrientationHorizontal, 0, 0, 100, 28)
+            hint.Name = "DraftHint"
+            hint.Placement = xlFreeFloating
+            hint.Line.Visible = msoFalse
+            hint.Fill.Solid
+            hint.Fill.ForeColor.RGB = vbWhite
+            hint.TextFrame.HorizontalAlignment = xlHAlignCenter
+            hint.TextFrame.VerticalAlignment = xlVAlignCenter
+            hint.TextFrame.Characters.Text = "選択してください"
+            hint.TextFrame.Characters.Font.Size = 10
+        End If
+        hint.Visible = msoFalse
+    End If
+End Sub
+
 Public Sub LoadAll()
     On Error GoTo Failed
     Dim n As Long, why As String
@@ -606,6 +638,7 @@ Public Sub LoadAll()
     AcquireDbLock
     For n = 1 To 9
         W(n).Unprotect
+        PrepareExcelSheet n
         W(n).Protect UserInterfaceOnly:=True
     Next
     W(6).Range("B3").Formula = "='氏名検索'!$AZ$1"
@@ -645,6 +678,7 @@ Failed:
     ReleaseDbLock
     loaded = False
     On Error Resume Next
+    If n >= 1 And n <= 9 Then W(n).Protect UserInterfaceOnly:=True
     If suspended Then Application.Calculation = priorMode
     W(1).Range("B3").Value2 = "ERROR"
     RefreshUI

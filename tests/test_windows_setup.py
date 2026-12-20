@@ -48,6 +48,7 @@ class SetupTests(unittest.TestCase):
         result = subprocess.run([PS, '-NoProfile', '-File', str(self.script), '-Destination', str(self.dest)] + extra,
                                 capture_output=True, timeout=30)
         self.assertEqual(result.returncode == 0, success, result.stderr)
+        return result
 
     def files(self):
         return {p.name: p.read_bytes() for p in self.db.glob('*.csv')}
@@ -89,6 +90,57 @@ class SetupTests(unittest.TestCase):
         self.assertEqual(self.files(), saved)
         policy.write_bytes(b''.join(lines[:7]))
         self.install(2, False)
+
+    def test_db_and_build_failure_are_distinct(self):
+        self.install(7)
+        self.book.write_bytes(b'previous')
+        saved = self.files()
+        self.builder.write_text("throw [InvalidCastException]::new('Specified cast is not valid.')")
+        result = self.install(2, False)
+        self.assertIn(b'install-windows.ps1', result.stderr)
+        self.assertIn(b'Specified cast', result.stderr)
+        self.assertEqual(self.files(), saved)
+        self.assertEqual(self.book.read_bytes(), b'previous')
+        (self.db/'visit_policy.csv').write_text('bad-header')
+        result = self.install(2, False)
+        self.assertNotIn(b'Specified cast', result.stderr)
+        self.assertIn(b'visit_policy.csv', result.stderr)
+        self.assertEqual(self.book.read_bytes(), b'previous')
+
+    def test_excel_source_transfer_and_error_context(self):
+        source = (ROOT/'src/build-windows.ps1').read_text(encoding='utf-8-sig')
+        self.assertNotIn('.FormulaArray =', source)
+        self.assertNotIn('.Shapes.AddTextbox(', source)
+        self.assertIn('span.FormulaArray = expression', (ROOT/'src/vba/Database.bas').read_text())
+        # Substitute only the Excel object. Exercise the real source transfer
+        # and then inject an invalid cast through the real builder error handler.
+        src = self.root/'src'
+        shutil.copy(ROOT/'src/capacity_arrays.json',src)
+        (self.root/self.book.name).unlink()
+        stub = """
+    $fake = [pscustomobject]@{cells=@{}}
+    Add-Member -InputObject $fake -MemberType ScriptMethod -Name Range -Value {
+        param($key)
+        $this.cells[$key] = [pscustomobject]@{Value2=$null}
+        return $this.cells[$key]
+    }
+    $path = Join-Path $PSScriptRoot 'capacity_arrays.json'
+    Set-CapacitySources $fake $path
+    $data = Get-Content $path -Encoding UTF8 -Raw | ConvertFrom-Json
+    foreach ($entry in $data.PSObject.Properties) {
+        $value = $fake.cells[$entry.Name.Substring(0,2)+'5'].Value2
+        if ($value -isnot [string] -or ('=' + $value) -cne $entry.Value) {throw 'wrong histogram'}
+    }
+    Write-Host 'eight strings transferred'
+    throw [InvalidCastException]::new('Specified cast is not valid.')
+"""
+        self.builder.write_text(source.replace('$excel = New-Object -ComObject Excel.Application',stub), encoding='utf-8-sig')
+        result = self.install(7, False)
+        self.assertIn(b'eight strings transferred',result.stdout, result.stderr.decode(errors='replace'))
+        self.assertIn(b'build-windows.ps1',result.stderr)
+        self.assertIn(b'Specified cast',result.stderr)
+        self.assertFalse(self.book.exists())
+        self.assertFalse(self.db.exists())
 
     def test_opened_during_build(self):
         self.install(7)

@@ -4,6 +4,13 @@
     [string]$Start=''
 )
 $ErrorActionPreference = 'Stop'
+$phase = '更新準備'
+trap {
+    $line = $_.InvocationInfo.ScriptLineNumber
+    $message = $_.Exception.Message
+    if ($message.StartsWith('Excel作成失敗')) { throw $message }
+    throw "セットアップ失敗（${phase}、install-windows.ps1 $line 行） $message"
+}
 if ('', 'sample', 'empty' -cnotcontains $Start) { throw "Start は sample か empty です: $Start" }
 $root = Split-Path -Parent $PSScriptRoot
 $version = (Get-Content -LiteralPath (Join-Path $root 'VERSION') -Raw).Trim()
@@ -29,6 +36,8 @@ if ($initialize) {
     }
     if ($choice -notin 6,7) { throw '初回設定を中止しました。' }
 } else {
+    $phase = '既存DB検査'
+    Write-Host '既存DBを検査しています。'
     $schema = Get-Content -LiteralPath (Join-Path $root 'schema/schema.json') -Raw -Encoding UTF8 | ConvertFrom-Json
     foreach ($entry in $schema.PSObject.Properties) {
         $name = $entry.Name + '.csv'
@@ -49,8 +58,11 @@ if ($initialize) {
         if ($keys -cnotcontains $item.key) { throw "visit_policy.csv に $($item.key) がありません。管理者にご確認ください。" }
     }
 }
+$phase = 'Excel作成'
 Write-Host "面会管理 v$version を作成しています。しばらくお待ちください。"
 & (Join-Path $PSScriptRoot 'build-windows.ps1')
+$phase = '作成したExcelファイルの検査'
+Write-Host '作成したExcelファイルを確認しています。'
 $built = Join-Path $root $book
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $archive = [IO.Compression.ZipFile]::OpenRead($built)
@@ -61,6 +73,7 @@ try {
     }
 } finally { $archive.Dispose() }
 
+$phase = '起動ファイルの配置'
 # Stage on the destination volume. Never merge files into an existing db.
 $stage = Join-Path $Destination ('.visit-' + [guid]::NewGuid())
 [void][IO.Directory]::CreateDirectory($stage)
@@ -91,6 +104,7 @@ try {
         }
     }
     if ($initialize) {
+        $phase = '初期DB作成'
         $fresh = Join-Path $stage 'db'
         [void][IO.Directory]::CreateDirectory($fresh)
         if ($choice -eq 6) {
@@ -145,6 +159,7 @@ try {
         }
         [IO.Directory]::Move($fresh,$db)
     }
+    $phase = 'Excelファイルの配置'
     if ($update) {
         $backup = Join-Path $Destination ('面会管理_更新前_' + (Get-Date -Format 'yyyyMMdd_HHmmss_fff') + '.xlsm')
         [IO.File]::Replace($next,$target,$backup)
