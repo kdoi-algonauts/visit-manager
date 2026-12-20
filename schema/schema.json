@@ -5,7 +5,8 @@
     "name_katakana",
     "name_romaji",
     "affiliation",
-    "status"
+    "status",
+    "room"
   ],
   "visit_schedule": [
     "id",

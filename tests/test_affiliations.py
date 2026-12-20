@@ -24,7 +24,7 @@ class AffiliationTests(unittest.TestCase):
             with self.assertRaises(ValueError,msg=value):a.affiliation_options(value)
 
     def test_residents_and_schedule_follow_list(self):
-        resident=(1,"山田太郎","","","1階","通常")
+        resident=(1,"山田太郎","","","1階","通常","")
         self.assertEqual(a.validate(0,[resident],affiliations=("1階","2階"))[0][4],"1階")
         with self.assertRaises(ValueError):a.validate(0,[resident])
         slot=(1,"","",.4,.45,"2階","slot",1,"")

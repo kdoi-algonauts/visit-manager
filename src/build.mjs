@@ -55,7 +55,7 @@ function db(s,title,widths,headers,rows,last,editable){
   s.freezePanes.freezeRows(7);
 }
 console.log('start data');
-const pp=(await read('resident_master')).map(r=>[+r[0],r[1],r[2]||null,r[3]||null,r[4],jp[r[5]]]);
+const pp=(await read('resident_master')).map(r=>[+r[0],r[1],r[2]||null,r[3]||null,r[4],jp[r[5]],r[6]||null]);
 demoPeople=pp.length;
 const ss=(await read('visit_schedule')).map(r=>[+r[0],serial(r[1]),r[2]||null,time(r[3]),time(r[4]),r[5],r[6],r[7]?+r[7]:null,r[8]||null]);
 const pol=(await read('visit_policy')).map(r=>[r[0],r[1]===''?null:r[0]==='booking_end_date'?serial(r[1]):isNaN(Number(r[1]))?r[1]:+r[1],r[2]]);
@@ -64,11 +64,11 @@ const rel=demoPolicy.relationship_options.split('|');
 const visitorLimit=demoPolicy.max_visitors;
 const vv=(await read('visit_reservations')).map(r=>[r[0],+r[1],r[2],serial(r[3]),time(r[4]),time(r[5]),r[6],r[7],+r[8],jp[r[9]],r[10]||null,r[11]||null]);
 demoVisits=vv.length;
-db(people,'入居者管理',[12,25,30,30,18,20,12],['ID','氏名','氏名カタカナ','氏名ローマ字','所属','状態'],pp,limits.people,true);
+db(people,'入居者管理',[12,25,30,30,18,20,18,12],['ID','氏名','氏名カタカナ','氏名ローマ字','所属','状態','居室'],pp,limits.people,true);
 db(schedule,'日時管理',[10,16,14,14,14,18,15,12,34,13,13],['ID','日付','曜日','開始','終了','所属','ルール','定員','説明'],ss,limits.schedule,true);
 db(policy,'制約設定',[28,48,55,15],['設定キー','設定値','説明'],pol,limits.policy,true);
 db(visits,'予約管理（閲覧）',[23,12,25,16,12,12,20,20,12,18,23,25],['予約ID','入居者ID','氏名（予約時）','面会日','開始','終了','予約時所属','続柄','人数','状態','変更元ID','実績確認日時'],vv,limits.visits,false);
-cell(people,'A5','カタカナは全角で入力（例：ヤマダ タロウ）。読みが未確認の場合は空欄。');people.getRange('B8:F'+(7+demoPeople)).format.fill=amber;cell(schedule,'A5','open=営業時間 / slot=予約枠 / closed=除外。日付・曜日とも空欄なら毎日。');
+cell(people,'A5','カタカナは全角で入力（例：ヤマダ タロウ）。読みが未確認の場合は空欄。');people.getRange('B8:G'+(7+demoPeople)).format.fill=amber;people.getRange('G8:G507').setNumberFormat('@');cell(schedule,'A5','open=営業時間 / slot=予約枠 / closed=除外。日付・曜日とも空欄なら毎日。');
 cell(policy,'A5','上限は日数・最終日の早い方。空欄は制約なし、日数0は本日のみ。');
 for(let i=0;i<pol.length;i++)if(pol[i][0]==='booking_end_date')policy.getRange('B'+(8+i)).setNumberFormat('yyyy-mm-dd');
 cell(visits,'A5','予約の登録・変更・キャンセルは「受付」、来訪実績の記録は「本日の予定」で行います。');
@@ -124,7 +124,7 @@ console.log('start formulas');
 const P=c=>"'入居者管理'!$"+c+'$8:$'+c+'$507',S=c=>"'日時管理'!$"+c+'$8:$'+c+'$207',V=c=>"'予約管理'!$"+c+'$8:$'+c+'$3007',Q="'制約設定'!$A$8:$B$20";
 const ready='OR($B$3="READY",$B$3="DEMO")';
 const valid='AND('+ready+',ISNUMBER($L$6),COUNTIF('+P('A')+',$L$6)=1)';
-f(ui,'L6','=IFERROR(IF('+ready+',IF(\'受付\'!$V$4>0,INDEX('+P('A')+',\'受付\'!$V$4),IF($D$4=1,INDEX('+P('A')+',MATCH(1,'+P('G')+',0)),"")),""),"")');
+f(ui,'L6','=IFERROR(IF('+ready+',IF(\'受付\'!$V$4>0,INDEX('+P('A')+',\'受付\'!$V$4),IF($D$4=1,INDEX('+P('A')+',MATCH(1,'+P('H')+',0)),"")),""),"")');
 f(ui,'B6','=IF($L$6="","未選択","選択済")');
 f(ui,'U5',"=EDATE('月間カレンダー'!$B$3,1)");
 const policyKeys="'制約設定'!$A$8:$A$20",policyValues="'制約設定'!$B$8:$B$20";
@@ -138,6 +138,7 @@ f(ui,'U8','=IF(AND(COUNTIF('+policyKeys+',"booking_horizon_days")=1,COUNTIF('+po
 f(ui,'B5','=IF($L$6="","対象者を選択",IF($L$7<>"",$L$7,IF(AND($L$5=$L$6,$M$5=$B$4),$N$5,"対象選択時に自動検索")))');
 const find=c=>'INDEX('+P(c)+',MATCH($L$6,'+P('A')+',0))';
 f(ui,'D6','=IF('+valid+','+find('B')+',"")');f(ui,'F6','=IF('+valid+','+find('E')+',"")');f(ui,'H6','=IF('+valid+','+find('F')+',"")');
+f(ui,'M6','=IF('+valid+',IF('+find('G')+'="","",'+find('G')+'),"")');
 f(ui,'B7','=IF('+valid+',COUNTIFS('+V('B')+',$L$6,'+V('D')+',">="&TODAY(),'+V('J')+',"予約済み"),"")');
 // helper completed date avoids modern MAXIFS dependency
 const last='MAX('+V('T')+')';
@@ -160,15 +161,15 @@ function fillColumns(sheet,cols,count,rowFormulas){
   sheet.getRange(cols[0]+'8:'+cols[cols.length-1]+(7+count)).formulas=rows;
   cols.forEach((c,j)=>{(allFormulas[sheet.name]??={})[c+'8']=rows[0][j];});
 }
-cell(people,'G7','検索行');
-fillColumns(people,['G'],demoPeople,r=>{
+cell(people,'H7','検索行');
+fillColumns(people,['H'],demoPeople,r=>{
   const tokens=Array.from({length:8},(_,j)=>{
     const t=`'受付'!$H$${j+4}`;
     return `OR(${t}="",ISNUMBER(FIND(${t},LOWER(B${r}&" "&D${r}&" "&SUBSTITUTE(SUBSTITUTE(C${r}," ",""),"　","")))))`;
   });
-  return [`=IF(AND(A${r}<>"",'受付'!$G$4<>"",'受付'!$G$12="",${tokens.join(',')}),COUNTIF($G$7:G${r-1},">0")+1,0)`];
+  return [`=IF(AND(A${r}<>"",'受付'!$G$4<>"",'受付'!$G$12="",${tokens.join(',')}),COUNTIF($H$7:H${r-1},">0")+1,0)`];
 });
-f(ui,'D4','=IF('+ready+',COUNTIF('+P('G')+',">0"),"")');
+f(ui,'D4','=IF('+ready+',COUNTIF('+P('H')+',">0"),"")');
 cell(visits,'S7','未来予約行');cell(visits,'T7','最終実績用');cell(visits,'M7','更新対象行');
 fillColumns(visits,['S','T'],demoVisits,r=>{
  return [`=IF(AND(A${r}<>"",B${r}='氏名検索'!$L$6,D${r}>=TODAY(),J${r}="予約済み"),COUNTIF($S$7:S${r-1},">0")+1,0)`,
@@ -183,7 +184,7 @@ fillColumns(schedule,['J','K'],30,r=>{return ['=IF(AND(A'+r+'<>"",OR(B'+r+'="",B
 for(let i=0;i<20;i++){
  let r=17+i, idx=i+1;
  f(ui,'A'+r,'=IF(L'+r+'="","",'+idx+')');
- for(const [target,c] of [['L','A'],['B','B'],['C','E'],['D','F']])f(ui,target+r,'=IF(AND('+ready+',COUNTIF('+P('G')+',">0")>='+idx+'),INDEX('+P(c)+',MATCH('+idx+','+P('G')+',0)),"")');
+ for(const [target,c] of [['L','A'],['B','B'],['C','E'],['D','F']])f(ui,target+r,'=IF(AND('+ready+',COUNTIF('+P('H')+',">0")>='+idx+'),INDEX('+P(c)+',MATCH('+idx+','+P('H')+',0)),"")');
  for(const [target,c] of [['F','A'],['G','D'],['H','E'],['I','F'],['J','H'],['K','I']])f(ui,target+r,'=IF(AND('+valid+',COUNTIF('+V('S')+',">0")>='+idx+'),INDEX('+V(c)+',MATCH('+idx+','+V('S')+',0)),"")');
  let t=40+i;
  for(const [target,c] of [['A','A'],['B','D'],['C','E'],['D','H']])f(ui,target+t,'=IF(AND('+valid+',COUNTIF('+S('K')+',">0")>='+idx+'),INDEX('+S(c)+',MATCH('+idx+','+S('K')+',0)),"")');
@@ -323,7 +324,7 @@ for(const [a,t] of [['A3','全員の月間予定'],['B3','入居者管理'],['C3
 label('A4','氏名検索');
 field('B4:F4','山田');
 label('A5','検索結果');
-out('B5:F5','=IF(B4="","漢字・カタカナ・ローマ字を入力（空白でAND）→ Enter",IF('+e('L6')+'="",IF($G$12<>"","検索語は8語まで",IF('+e('D4')+'=0,"該当者なし",'+e('D4')+'&"名該当。下の候補から選択（全候補は氏名欄の▼）")),'+e('D6')+'&"　/　"&'+e('F6')+'&"　/　"&'+e('H6')+'))'.replace(/\n/g,''));
+out('B5:F5','=IF(B4="","漢字・カタカナ・ローマ字を入力（空白でAND）→ Enter",IF('+e('L6')+'="",IF($G$12<>"","検索語は8語まで",IF('+e('D4')+'=0,"該当者なし",'+e('D4')+'&"名該当。下の候補から選択（全候補は氏名欄の▼）")),'+e('D6')+'&"　/　"&'+e('F6')+'&"　/　"&' +e('H6')+'&IF('+e('M6')+'="","","　/　居室："&'+e('M6')+')))'.replace(/\n/g,''));
 label('A6','既存予約');
 out('B6:D6','=IF('+e('L6')+'="","",IF('+e('B7')+'=0,"今後の予約なし",TEXT('+e('G17')+',"m/d")&" "&TEXT('+e('H17')+',"hh:mm")&"～"&TEXT('+e('I17')+',"hh:mm")&IF('+e('B7')+'>1," 他 "&('+e('B7')+'-1)&" 件","")))');
 link('E6:F6','対象者の予定');
@@ -393,9 +394,10 @@ f(guide,'V11','=IF(AND(V7=1,V8=0),1,0)');
 for(let i=0;i<500;i++){
  const r=40+i, m=17+i, p=8+i;
  const ref=c=>"'入居者管理'!"+c+p;
- f(guide,'P'+r,'=IF('+ref('A')+'="","",'+ref('B')+'&" / "&'+ref('E')+'&" / "&'+ref('F')+'&IF(COUNTIFS('+P('B')+','+ref('B')+','+P('E')+','+ref('E')+','+P('F')+','+ref('F')+')>1," （識別 "&'+ref('A')+'&"）",""))');
+ const exact=c=>'"="&SUBSTITUTE(SUBSTITUTE(SUBSTITUTE('+ref(c)+'&"","~","~~"),"*","~*"),"?","~?")';
+ f(guide,'P'+r,'=IF('+ref('A')+'="","",'+ref('B')+'&" / "&'+ref('E')+'&" / "&'+ref('F')+'&IF('+ref('G')+'="",""," / 居室："&'+ref('G')+')&IF(COUNTIFS('+P('B')+','+exact('B')+','+P('E')+','+exact('E')+','+P('F')+','+exact('F')+','+P('G')+','+exact('G')+')>1," （識別 "&'+ref('A')+'&"）",""))');
  f(guide,'V'+r,'=IF(AND(P'+r+'<>"",P'+r+'=$B$4),'+(i+1)+',0)');
- f(guide,'M'+m,'=IF($B$4="",P'+r+',IFERROR(INDEX($P$40:$P$539,MATCH('+(i+1)+','+P('G')+',0)),""))');
+ f(guide,'M'+m,'=IF($B$4="",P'+r+',IFERROR(INDEX($P$40:$P$539,MATCH('+(i+1)+','+P('H')+',0)),""))');
 }
 f(guide,'V4','=MAX($V$40:$V$539)');
 for(let i=0;i<200;i++){
@@ -477,10 +479,25 @@ if(process.env.VISIT_TEST_RESIDENTS==='1'){
   checkSearch("kitamura shoichi",3,"");
   const choices=guide.getRange('M17:M19').values.map(r=>r[0]);
   check("separate candidate labels",new Set(choices).size,3);
+  check("room flower",choices[0].includes("居室：花"),true);
+  check("room sea",choices[1].includes("居室：海"),true);
+  check("room omitted",choices[2].includes("居室"),false);
   for(let i=0;i<choices.length;i++){
     cell(guide,'B4',choices[i]);w.recalculate();
     check("selected duplicate "+i,ui.getRange('L6').values[0][0],101+i);
+    check("selected room "+i,ui.getRange('M6').values[0][0],["花","海",""][i]);
+    check("selected summary room "+i,guide.getRange('B5').values[0][0].includes("居室"),i<2);
   }
+  checkSearch(pp[105][1],2,"");
+  const pair=guide.getRange('M17:M18').values.map(r=>r[0]);
+  check("affiliation only pair",new Set(pair).size,2);
+  check("no room on affiliation pair",pair.some(v=>v.includes("居室")||v.includes("識別")),false);
+  cell(people,'G108',null);cell(people,'G109',null);
+  checkSearch("北村正一",3,"");
+  const fallback=guide.getRange('M17:M18').values.map(r=>r[0]);
+  check("fallback ID 101",fallback[0].includes("識別 101"),true);
+  check("fallback ID 102",fallback[1].includes("識別 102"),true);
+  cell(people,'G108',"花");cell(people,'G109',"海");
   checkSearch("菊地 "+pp.at(-1)[3].split(" ")[1],1,200);
   cell(guide,'B4','山田');w.recalculate();
   console.log("200 residents, five matches, three homonyms and last row verified");

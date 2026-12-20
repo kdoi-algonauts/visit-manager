@@ -54,7 +54,7 @@ class StatusWorkflow(unittest.TestCase):
         self.assertEqual(data[1][-3:],("実績未確定","● 未","○ 済"))
     def test_backup_includes_overdue(self):
         old=self.record[:3]+(self.day-1,)+self.record[4:]
-        rows=[[(1,"山田太郎","ヤマダ タロウ","yamada taro","従来","通常")],[],[],[old]]
+        rows=[[(1,"山田太郎","ヤマダ タロウ","yamada taro","従来","通常","")],[],[],[old]]
         self.assertEqual(a.emergency_tables(rows,self.now)[1][1][3][-1],"実績未確定")
     def test_formula_projection(self):
         f=json.loads((Path(__file__).resolve().parents[1]/"src/formulas.json").read_text())

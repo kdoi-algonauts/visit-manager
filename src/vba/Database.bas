@@ -46,13 +46,13 @@ Private Function DbName(ByVal n As Long) As String
     DbName = Choose(n - 1, "resident_master.csv", "visit_schedule.csv", "visit_policy.csv", "visit_reservations.csv")
 End Function
 Private Function Header(ByVal n As Long) As String
-    Header = Choose(n - 1, "id,name,name_katakana,name_romaji,affiliation,status", "id,date,day_of_week,start_time,end_time,affiliation,rule_type,capacity,description", "key,value,description", "id,resident_id,name,date,start_time,end_time,affiliation_at_booking,relationship,visitors_count,status,changed_from_id,confirmed_at")
+    Header = Choose(n - 1, "id,name,name_katakana,name_romaji,affiliation,status,room", "id,date,day_of_week,start_time,end_time,affiliation,rule_type,capacity,description", "key,value,description", "id,resident_id,name,date,start_time,end_time,affiliation_at_booking,relationship,visitors_count,status,changed_from_id,confirmed_at")
 End Function
 Private Function LastRow(ByVal n As Long) As Long
     LastRow = Choose(n - 1, 507, 207, 20, 3007)
 End Function
 Private Function NCols(ByVal n As Long) As Long
-    NCols = Choose(n - 1, 6, 9, 3, 12)
+    NCols = Choose(n - 1, 7, 9, 3, 12)
 End Function
 Private Function DbPath(ByVal n As Long) As String
     If Len(ThisWorkbook.Path) = 0 Or InStr(ThisWorkbook.Path, "://") > 0 Then Err.Raise 5, , "ブックをローカルまたは共有フォルダーに置いてから開いてください。"

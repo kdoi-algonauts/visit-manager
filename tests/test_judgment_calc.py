@@ -34,6 +34,7 @@ RESIDENTS = [
     ("7", "満枠六郎", "マンワク ロクロウ", "manwaku rokuro", "従来", "alive"),
     ("8", "埋枠七郎", "ウメワク シチロウ", "umewaku shichiro", "従来", "alive"),
 ]
+RESIDENTS = [(*r,"") for r in RESIDENTS]
 SCHEDULE = [
     ("1", "", "", "09:00", "17:00", "ALL", "open", "", ""),
     ("2", "", "", "10:30", "11:00", "従来", "slot", "1", ""),

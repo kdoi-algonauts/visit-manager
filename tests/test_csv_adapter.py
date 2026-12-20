@@ -24,9 +24,20 @@ class DBTests(unittest.TestCase):
         rows=self.data[0]
         self.assertEqual(len(rows),200)
         self.assertEqual([r[0] for r in rows],list(range(1,201)))
-        self.assertEqual(len({r[1] for r in rows}),198)
+        self.assertEqual(len({r[1] for r in rows}),197)
         for needle,expected in (("山田",2),("山田太郎",1),("佐藤",1),("鈴木",1),("北村",5),("北村正一",3),("松井",5)):
             self.assertEqual(sum(needle in r[1] for r in rows),expected)
+    def test_optional_room(self):
+        rows=self.data[0]
+        self.assertEqual(rows[100][6],"花")
+        self.assertEqual(rows[101][6],"海")
+        self.assertEqual(rows[102][6],"")
+        self.assertEqual(rows[105][1:4],rows[106][1:4])
+        self.assertNotEqual(rows[105][4],rows[106][4])
+        self.assertEqual(rows[105][5:],rows[106][5:])
+        for value in ("001","花","海","201-A",""):
+            row=rows[0][:6]+(value,)
+            self.assertEqual(a.validate(0,[row])[0][6],value)
     def test_roman_search_fixture(self):
         rows=self.data[0]
         self.assertTrue(all(r[3] for r in rows))

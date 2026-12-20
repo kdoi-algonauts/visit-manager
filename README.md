@@ -104,7 +104,7 @@
 
 ## DB
 UTF-8 BOM CSV。db/は運用データ、sample_data/は開発テスト用。
-- resident_master.csv: id, name, name_katakana（全角カタカナ、空欄可）, name_romaji（空欄可、検索用ローマ字）, affiliation, status。statusは alive / end_of_life / hospitalized / discharged / deceased。idは不変、同姓同名はIDで区別。デモでは「北村」の5人（北村正一3人）を使って、所属が異なる場合と氏名・所属・状態が全て一致する場合を確認できます。
+- resident_master.csv: id, name, name_katakana（全角カタカナ、空欄可）, name_romaji（空欄可、検索用ローマ字）, affiliation, status, room（空欄可・居室名または番号の文字列）。statusは alive / end_of_life / hospitalized / discharged / deceased。idは不変、同姓同名はIDで区別。デモでは「北村」の5人（北村正一3人、うち2人の居室は花・海）、「松井」の所属だけ異なる同姓同名2人を確認できます。roomは候補と選択結果に空欄でない場合だけ表示し、同じ表示が重複するときはIDで区別します。
 - visit_schedule.csv: id,date,day_of_week,start_time,end_time,affiliation,rule_type,capacity,description。日付と曜日は排他、どちらも空欄なら毎日。open=営業時間、slot=基本予約枠、closed=除外。open/closedの所属はALL可、slotは所属ごと。枠ごとの開始・終了により15/30/60分等を設定。定員はslotのみ、予約組数。
 - visit_policy.csv: key,value,description。min_gap_days=3、gap_mode=clear_days、max_future_bookings=1、booking_horizon_days=90、booking_end_dateは空欄。日数と固定最終日を併用すると早い方が予約期限です。clear_daysは丸3日空ける（15日実施なら19日以降）、date_differenceは日付差3日（18日以降）。
 - visit_reservations.csv: 予約ID、入居者ID、氏名（予約時の参考情報）、面会日、開始・終了、予約時所属、続柄、人数、status（booked/completed/cancelled/no_show）、changed_from_id、confirmed_at。取消も履歴に残す。
