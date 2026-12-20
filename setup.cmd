@@ -12,7 +12,7 @@ echo 面会管理のセットアップを始めます。使っている人全員
  "$s=[IO.File]::ReadAllText($env:VISIT_SETUP,[Text.Encoding]::UTF8); Invoke-Expression $s.Substring($s.IndexOf('#'+'#POWERSHELL'))"
 if errorlevel 2 goto cancelled
 if errorlevel 1 goto failed
-echo 完了しました。「面会管理.xlsm」を開いてください。
+echo 完了しました。「面会管理を起動.cmd」をダブルクリックしてください。
 pause
 exit /b 0
 :cancelled
@@ -67,6 +67,15 @@ try {
     [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
     $current = ''
     if (Test-Path -LiteralPath $marker) { $current = (Get-Content -LiteralPath $marker -Raw -Encoding UTF8).Trim() }
+    # Someone has 面会管理 open through 面会管理を起動.cmd: say so before asking anything.
+    $status = Join-Path $dest '利用状況.txt'
+    if (Test-Path -LiteralPath $status) {
+        Write-Host ''
+        Write-Host '面会管理が使用中のため、いまはセットアップできません。' -ForegroundColor Yellow
+        Write-Host (Get-Content -LiteralPath $status -Raw -Encoding UTF8)
+        Write-Host '使っている人が閉じてから、もう一度実行してください。閉じているのにこの表示が出る場合は、管理者にご連絡ください。'
+        Stop-Setup ''
+    }
     $firstTime = -not (Test-Path -LiteralPath (Join-Path $dest 'db'))
     Write-Host ''
     Write-Host "  場所    : $dest"
