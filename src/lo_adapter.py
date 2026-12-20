@@ -220,6 +220,20 @@ def batch_search():
 
 _lock_depth=0
 _baseline=None
+LOCK_OWNER="owner.txt"
+
+def lock_owner_text():
+    import getpass,socket
+    try:user=getpass.getuser()
+    except Exception:user="不明"
+    return f"{socket.gethostname()} / {user} / {datetime.now():%Y-%m-%d %H:%M:%S}"
+
+def lock_busy_message(lock):
+    try:owner=(lock/LOCK_OWNER).read_text(encoding="utf-8-sig").strip()
+    except OSError:owner=""
+    detail=f"（使用中: {owner}）" if owner else ""
+    return "DBが使用中です"+detail+"。しばらく待って再度操作してください。続く場合は、その端末が操作中でないことを確認してから管理者がロックを確認してください。"
+
 @contextmanager
 def db_lock():
     global _lock_depth
@@ -227,14 +241,21 @@ def db_lock():
     outer=_lock_depth==0
     if outer:
         try:lock.mkdir()
-        except FileExistsError:raise ValueError("DBが使用中です。異常終了時は管理者がロックを確認してください。")
+        except FileExistsError:raise ValueError(lock_busy_message(lock))
+        try:(lock/LOCK_OWNER).write_text(lock_owner_text(),encoding="utf-8")
+        except OSError as exc:print("Lock owner note warning:",exc)
     _lock_depth+=1
     try:yield
     finally:
         _lock_depth-=1
         if outer:
-            try:lock.rmdir()
+            try:
+                (lock/LOCK_OWNER).unlink(missing_ok=True)
+                lock.rmdir()
             except OSError as exc:print("DBロック解除失敗:",exc)
+
+class DbConflict(ValueError):
+    """Another UI saved the CSVs after this one loaded them."""
 
 def fingerprint():
     return tuple(db_path(i).read_bytes() for i in range(4))
@@ -243,10 +264,10 @@ def write(i):
     global _baseline
     with db_lock():
         if _baseline is None or fingerprint()!=_baseline:
-            raise ValueError("DBが他で変更されました。再読込してから操作してください。")
+            raise DbConflict("DBが他で変更されました。再読込してから操作してください。")
         committed=_write_locked(i)
         _baseline=tuple(committed if j==i else data for j,data in enumerate(_baseline))
-        backup_now()
+        backup_if_stale()
         refresh_calendar_notes()
 
 def _write_locked(i):
@@ -258,6 +279,8 @@ def _write_locked(i):
     rows=validated(i,raw_rows(i)); p=db_path(i)
     backup=p.parent/"backup"; backup.mkdir(exist_ok=True)
     shutil.copy2(p,backup/(p.name+"."+datetime.now().strftime("%Y%m%d_%H%M%S_%f")+".bak"))
+    try:prune_generations(backup,p.name,date.today())
+    except OSError as exc:print("Backup generation retention warning:",exc)
     fd,tmp=tempfile.mkstemp(prefix=p.name+".",suffix=".tmp",dir=p.parent)
     try:
         with os.fdopen(fd,"w",encoding="utf-8-sig",newline="") as f:
@@ -353,6 +376,36 @@ def export_emergency(rows, target, now):
         out.storeAsURL(uno.systemPathToFileUrl(str(target)),(property_value("FilterName","Calc MS Excel 2007 XML"),property_value("Overwrite",True)))
     finally:out.close(True)
 
+# CSV generations in db/backup: keep everything from the last 90 days, then the newest per month.
+GENERATION_DAYS=90
+# The value-only XLSX is rebuilt on save at most this often; close, load and the button always rebuild.
+BACKUP_INTERVAL=timedelta(minutes=15)
+_last_backup=None
+_backup_pending=False
+
+def prune_generations(folder, csv_name, today):
+    """Delete old .bak copies of one CSV. Never touches other files."""
+    keep_after=(today-timedelta(days=GENERATION_DAYS)).strftime("%Y%m%d")
+    monthly={}
+    for path in folder.iterdir():
+        stamp=path.name[len(csv_name)+1:len(csv_name)+9]
+        if not path.is_file() or not path.name.startswith(csv_name+".") or ".bak" not in path.name or not stamp.isdigit() or len(stamp)!=8:
+            continue
+        if stamp>=keep_after:continue
+        monthly.setdefault(stamp[:6],[]).append(path)
+    for paths in monthly.values():
+        paths.sort(key=lambda p:p.name)
+        for old in paths[:-1]:old.unlink()
+
+def backup_if_stale():
+    global _backup_pending
+    if _last_backup is not None and datetime.now()-_last_backup<BACKUP_INTERVAL:
+        _backup_pending=True
+        try:cell(7,"C2").String=f"最終出力 {_last_backup:%m/%d %H:%M}（以降の変更は未反映）"
+        except Exception as exc:print("Backup status warning:",exc)
+        return
+    backup_now()
+
 def backup_now():
     try:
         if doc().isReadonly() or cell(0,"B3").String!="READY":return
@@ -380,12 +433,18 @@ def _backup_locked():
         finally:
             if os.path.exists(tmp):os.remove(tmp)
         # Retain the latest successful snapshot for each of the last 30 days.
-        seen=set()
+        # Incomplete folders (no XLSX) are kept for inspection for 30 days, then removed.
+        seen=set();oldest=(now.date()-timedelta(days=29)).strftime("%Y%m%d")
         for p in sorted((root/"daily").iterdir(),reverse=True):
-            if not p.is_dir() or p.is_symlink() or len(p.name.split("_"))!=3 or not all(t.isdigit() for t in p.name.split("_")) or len(p.name[:8])!=8 or not (p/"面会予定.xlsx").is_file():continue
+            if not p.is_dir() or p.is_symlink() or len(p.name.split("_"))!=3 or not all(t.isdigit() for t in p.name.split("_")) or len(p.name[:8])!=8:continue
             day=p.name[:8]
-            if day in seen or day<(now.date()-timedelta(days=29)).strftime("%Y%m%d"):shutil.rmtree(p)
+            if not (p/"面会予定.xlsx").is_file():
+                if day<oldest:shutil.rmtree(p)
+                continue
+            if day in seen or day<oldest:shutil.rmtree(p)
             else:seen.add(day)
+        global _last_backup,_backup_pending
+        _last_backup=now;_backup_pending=False
         cell(7,"C2").String="最終出力 "+now.strftime("%m/%d %H:%M")
 
 
@@ -503,6 +562,9 @@ def action(fn):
         try:
             unprotect_all()
             fn(*args)
+        except DbConflict as exc:
+            try:offer_reload_after_conflict(exc)
+            except Exception as again:notify(str(again),True)
         except Exception as exc:
             notify(str(exc),True)
         finally:
@@ -512,6 +574,30 @@ def action(fn):
                 protect_all()
             finally:_busy=False
     return wrapped
+
+DRAFT_CELLS=("VisitDateCell","SlotCell","StartCell","EndCell","RelationCell","VisitorsCell")
+
+def offer_reload_after_conflict(exc):
+    """Another UI saved first: reload the CSVs and keep the reception input."""
+    editing=doc().CurrentController.ActiveSheet.Name in SHEET_NAMES[1:4]
+    if editing:
+        notify(str(exc)+"\n編集中のシートは保存されていません。内容を控えてから「DB再読込」を押してください。",True)
+        return
+    if not confirm("他の端末でDBが更新されました。最新の内容を読み込み直しますか？\n受付で入力中の氏名・希望日時・続柄・人数は残します。予約変更中だった場合は、もう一度「予約を変更」から操作してください。"):
+        return
+    name=input_cell("B4").String
+    draft={key:(cell(7,RECEPTION[key]).String,cell(7,RECEPTION[key]).Value,cell(7,RECEPTION[key]).getType().value) for key in DRAFT_CELLS}
+    load_core()
+    if not name:return
+    input_cell("B4").String=name
+    reset_name_input()
+    for key,(text_value,number,kind) in draft.items():
+        target=cell(7,RECEPTION[key])
+        if kind=="VALUE":target.Value=number
+        elif kind=="TEXT":target.String=text_value
+    calc()
+    refresh_next()
+    notify("最新の内容を読み込みました。判定を確認してから、もう一度確定してください。")
 
 def configure_visitor_lists(rows):
     options, limit = visitor_policy(rows)
