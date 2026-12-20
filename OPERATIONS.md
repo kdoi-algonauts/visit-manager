@@ -1,4 +1,4 @@
-# 運用・障害対応（v0.23.1 開発プレビュー）
+# 運用・障害対応（v0.24.0 開発プレビュー）
 
 ## 更新
 - 入居者CSVの列順は `id,name,name_katakana,name_romaji,affiliation,status` です。旧列順は読み込めません。
