@@ -77,9 +77,9 @@ def configure(d):
     for a in "L4 M4 N4 L5 M5 N5 O4 P5 Q5 R5".split(): sh[0].getCellRangeByName(a).String=""
     for a in "B4 B9 B16 B17 B18 B20 B21".split(): sh[7].getCellRangeByName(a).String=""
     sh[7].getCellRangeByName("B15").String=""
-    # 32 pt at 1/100 mm resolution; establish all row positions before anchoring.
+    # Inherit the template heights and fold unused rows before anchoring controls.
     grid=sh[7].getCellRangeByName("A1:F228")
-    grid.Rows.Height=1129
+    for row in (2,12,26,28):sh[7].Rows.getByIndex(row-1).IsVisible=False
     grid.VertJustify=uno.Enum("com.sun.star.table.CellVertJustify","CENTER")
     for span in ("A3:F3","E6:F6"):sh[7].getCellRangeByName(span).clearContents(23)
     def button(i,a,label,fn,name=None):
@@ -122,8 +122,6 @@ def configure(d):
     button(8,"E3:F3","来訪を確認","today_completed")
     button(8,"G3:I3","来訪なし","today_no_show")
     button(7,"A1:B1","本日の予定","today_view")
-    sh[7].getCellRangeByName("C1:D1").merge(True)
-    sh[7].getCellRangeByName("C1").Formula="""=IF('氏名検索'.$B$3<>"READY";"DB未読込・登録不可";IF(COUNTIFS('予約管理'.$D$8:$D$3007;"<"&TODAY();'予約管理'.$J$8:$J$3007;"予約済み")>0;"過去未確定あり";""))"""
     for i in (1,2):
         button(i,"B4","新規追加","add_current");button(i,"C4","DB保存","save_current");button(i,"D4","戻る","home")
     sh[3].getCellRangeByName("B4").String=""
@@ -174,7 +172,7 @@ def configure(d):
     try:
         uno.invoke(d.Events,"replaceByName",("OnPrepareUnload",uno.Any("[]com.sun.star.beans.PropertyValue",(prop("EventType","Script"),prop("Script",uri("close_app"))))))
     except Exception as exc:print("Warning: close backup event unavailable; save-time export remains enabled:",exc)
-    button(7,"E1:F1","バックアップ出力","manual_backup")
+    button(7,"E1:F1","バックアップ（未出力）","manual_backup")
     button(7,"B11:C11","予約を変更","start_change")
     for fn,addr in QUICK_CHOICES.items():button(7,addr,"",fn)
     for kind,(_,count,_,_) in CHOICE_LAYOUT.items():
@@ -187,8 +185,6 @@ def configure(d):
     sh[2].Columns.getByIndex(14).IsVisible=False
     sh[2].Columns.getByIndex(15).IsVisible=False
     sh[2].Columns.getByIndex(16).IsVisible=False
-    sh[7].getCellRangeByName("A26:F26").merge(True)
-    sh[7].getCellRangeByName("A26").Formula="""=IF(COUNTA('予約管理'.A8:A3007)>=2400;"予約DBが80%以上です。管理者へ連絡してください。";"")"""
     try:
         sheet_events=sh[7].getEvents()
         if not sheet_events.hasByName("OnChange"): raise RuntimeError(str(sheet_events.getElementNames()))

@@ -150,17 +150,22 @@ class JudgmentTests(unittest.TestCase):
     def test_reception_geometry(self):
         from unittest.mock import patch
         sheet = self.doc.Sheets.getByName("受付")
-        self.assertEqual(sheet.getCellRangeByName("A1:F228").Rows.Height, 1129)
+        for row in (2,12,26,28):
+            self.assertFalse(sheet.Rows.getByIndex(row-1).IsVisible)
+        for row,pt in ((1,28),(4,32),(6,24),(14,20),(15,30),(29,46),(98,20),(105,28)):
+            self.assertAlmostEqual(sheet.Rows.getByIndex(row-1).Height,pt*2540/72,delta=3,msg=str(row))
         def check_controls():
             self.a.refresh_ui()
+            bounds = [(r.Position.Y,r.Size.Height) for r in
+                      (self.cell(7,f"A{j}") for j in range(1,111)) if r.Size.Height]
             for i in range(sheet.DrawPage.Count):
                 obj = sheet.DrawPage.getByIndex(i)
                 if not obj.Control.EnableVisible:
                     continue
                 # Every visible control stays inside one visible row, including after folding.
-                self.assertGreater(obj.Size.Height, 900, obj.Control.Name)
-                self.assertLessEqual(obj.Size.Height + obj.Position.Y % 1129, 1080, obj.Control.Name)
-                self.assertGreaterEqual(obj.Position.Y % 1129, 45, obj.Control.Name)
+                self.assertGreater(obj.Size.Height, 650, obj.Control.Name)
+                self.assertTrue(any(abs(obj.Position.Y-y-70)<20 and abs(obj.Size.Height-h+140)<20
+                                    for y,h in bounds), (obj.Control.Name,obj.Position.Y,obj.Size.Height))
         with patch.object(self.a, "doc", return_value=self.doc):
             self.cell(7, "B4").String = "郎"
             self.doc.calculateAll()
@@ -172,6 +177,18 @@ class JudgmentTests(unittest.TestCase):
             self.assertIn("10:30～11:00", self.cell(7, "A29").String)
             self.assertIn("従来:1", self.cell(7, "A29").String)
             self.assertIn("11:00～11:30", self.cell(7, "C29").String)
+            self.assertIn("受付可能", self.cell(7,"C14").String)
+            self.assertIn("最終面会", self.cell(7,"C6").String)
+            self.assertIn("過去未確定", self.cell(7,"C1").String)
+            self.a.show_backup_status("最終 12/21 06:35")
+            self.assertIn("12/21 06:35",sheet.DrawPage.Forms.getByName("VisitControls").getByName("manual_backup").Label)
+            self.choose("5")
+            check_controls()
+            self.assertIn("実績が未確定",self.cell(7,"C8").String)
+            self.choose("3")
+            check_controls()
+            self.assertTrue(sheet.Rows.getByIndex(6).IsVisible)
+            self.assertIn("新規予約不可",self.cell(7,"B7").String)
 
     def test_available(self):
         self.assertEqual(self.decide("1", 3), "可能")

@@ -35,7 +35,48 @@ try {
     $module = $project.VBComponents.Add(1)
     $module.Name = 'Database'
     $module.CodeModule.AddFromString([IO.File]::ReadAllText((Join-Path $PSScriptRoot 'vba\Database.bas'), [Text.Encoding]::UTF8))
-    $project.VBComponents.Item($book.CodeName).CodeModule.AddFromString("Private Sub Workbook_Open()`r`n    ShowGuide`r`n    LoadAll`r`n    ShowGuide`r`nEnd Sub`r`nPrivate Sub Workbook_BeforeClose(Cancel As Boolean)`r`n    BackupNow`r`n    CancelScheduledBackup`r`nEnd Sub`r`nPrivate Sub Workbook_SheetSelectionChange(ByVal Sh As Object, ByVal Target As Range)`r`n    If Sh.Name = `"月間カレンダー`" Then CalendarSelection Target`r`nEnd Sub`r`nPrivate Sub Workbook_SheetActivate(ByVal Sh As Object)`r`n    SyncVisitClock`r`n    If Sh.Name = `"月間カレンダー`" Then RefreshCalendarNotes`r`n    If Sh.Name = `"本日の予定`" Then TodayActivated`r`nEnd Sub`r`nPrivate Sub Workbook_SheetBeforeDoubleClick(ByVal Sh As Object, ByVal Target As Range, Cancel As Boolean)`r`n    If Sh.Name = `"本日の予定`" And Target.CountLarge = 1 And Target.Row >= 8 And (Target.Column = 10 Or Target.Column = 11) Then`r`n        Cancel = True`r`n        TodayChoose Target.Row, Target.Column`r`n    End If`r`nEnd Sub`r`nPrivate Sub Workbook_SheetChange(ByVal Sh As Object, ByVal Target As Range)`r`n    If Sh.Name = `"受付`" Then`r`n        If Not Intersect(Target, Sh.Range(`"B4:F23`")) Is Nothing Then HomeChanged Target`r`n    ElseIf Sh.Name = `"月間カレンダー`" Then`r`n        If Not Intersect(Target, Sh.Range(`"B3`")) Is Nothing Then CalendarChanged`r`n    End If`r`nEnd Sub")
+    $events = @'
+Private Sub Workbook_Open()
+    ShowGuide
+    LoadAll
+    ShowGuide
+End Sub
+
+Private Sub Workbook_BeforeSave(ByVal SaveAsUI As Boolean, Cancel As Boolean)
+    ' The workbook is a disposable view. CSV commits and backup exports are separate.
+    Cancel = True
+End Sub
+
+Private Sub Workbook_BeforeClose(Cancel As Boolean)
+    BackupNow
+    CancelScheduledBackup
+    ' Suppress only this workbook's prompt, after the backup status has changed.
+    Me.Saved = True
+End Sub
+
+Private Sub Workbook_SheetSelectionChange(ByVal Sh As Object, ByVal Target As Range)
+    If Sh.Name = "月間カレンダー" Then CalendarSelection Target
+End Sub
+Private Sub Workbook_SheetActivate(ByVal Sh As Object)
+    SyncVisitClock
+    If Sh.Name = "月間カレンダー" Then RefreshCalendarNotes
+    If Sh.Name = "本日の予定" Then TodayActivated
+End Sub
+Private Sub Workbook_SheetBeforeDoubleClick(ByVal Sh As Object, ByVal Target As Range, Cancel As Boolean)
+    If Sh.Name = "本日の予定" And Target.CountLarge = 1 And Target.Row >= 8 And (Target.Column = 10 Or Target.Column = 11) Then
+        Cancel = True
+        TodayChoose Target.Row, Target.Column
+    End If
+End Sub
+Private Sub Workbook_SheetChange(ByVal Sh As Object, ByVal Target As Range)
+    If Sh.Name = "受付" Then
+        If Not Intersect(Target, Sh.Range("B4:F23")) Is Nothing Then HomeChanged Target
+    ElseIf Sh.Name = "月間カレンダー" Then
+        If Not Intersect(Target, Sh.Range("B3")) Is Nothing Then CalendarChanged
+    End If
+End Sub
+'@
+    $project.VBComponents.Item($book.CodeName).CodeModule.AddFromString($events)
     $stage = 'シート準備'
     $homeSheet = $book.Worksheets.Item('氏名検索')
     $people = $book.Worksheets.Item('入居者管理')
@@ -113,9 +154,8 @@ try {
     $guide.Range('B15:F15').ClearContents()
     $stage = '受付レイアウト'
     # Finalize geometry before adding any controls (including the toolbar).
-    $guide.Range('A1:F228').RowHeight = 32
-    # Two lines for the time interval and remaining capacity, including button borders.
-    $guide.Range('A29:F95').RowHeight = 46
+    # Use the role-specific heights from the common template before anchoring controls.
+    $guide.Range('A2,A12,A26,A28').EntireRow.Hidden = $true
     $guide.Range('A:A').ColumnWidth = 26
     $guide.Range('B:F').ColumnWidth = 19
     $guide.Range('A1:F228').VerticalAlignment = -4108
@@ -190,9 +230,7 @@ try {
     Add-Button $today "E3:F3" "来訪を確認" "TodayCompleted"
     Add-Button $today "G3:I3" "来訪なし" "TodayNoShow"
     Add-Button $guide "A1:B1" "本日の予定" "ShowToday"
-    $guide.Range("C1:D1").Merge()
     $stage = '日付・入力規則の設定'
-    $guide.Range("C1").Formula = '=IF(''氏名検索''!$B$3<>"READY","DB未読込・登録不可",IF(COUNTIFS(''予約管理''!$D$8:$D$3007,"<"&''氏名検索''!$AZ$1,''予約管理''!$J$8:$J$3007,"予約済み")>0,"過去未確定あり",""))'
     $people.Range('H:I').EntireColumn.Hidden = $true
     $guide.Range('G:AA').EntireColumn.Hidden = $true
     $reservations.Range('M:V').EntireColumn.Hidden = $true
@@ -236,7 +274,7 @@ try {
     foreach($entry in @(@($guide,'B9'),@($guide,'B16'),@($guide,'B20'),@($guide,'B21'),@($people,'E8:E507'),@($people,'F8:F507'),@($schedule,'C8:C207'),@($schedule,'F8:F207'),@($schedule,'G8:G207'))) {
         $entry[0].Range($entry[1]).Validation.ShowError = $true
     }
-    Add-Button $guide "E1:F1" "バックアップ出力" "BackupNow"
+    Add-Button $guide "E1:F1" "バックアップ（未出力）" "BackupNow"
     Add-Button $guide "B11:C11" "予約を変更" "StartChange"
     Add-Button $guide "A24:C24" "" "ChooseFirst"
     Add-Button $guide "D24:F24" "" "ChooseSecond"
@@ -246,14 +284,13 @@ try {
     $guide.Rows("24:25").Hidden = $true
     $guide.Range("X4").ClearContents()
     $guide.Range("X:X").EntireColumn.Hidden = $true
-    $guide.Range("A26:F26").Merge()
-    $guide.Range("A26").Formula = '=IF(COUNTA(''予約管理''!A8:A3007)>=2400,"予約DBが80%以上です。管理者へ連絡してください。","")'
     foreach($sheet in @($homeSheet,$people,$schedule,$policy,$reservations,$cal,$month,$guide,$today)) {$sheet.Protect()}
     $guide.Activate()
     $homeSheet.Visible = 0
     $excel.ActiveWindow.Zoom = 100
     $stage = '再計算'
-    $excel.Calculation = -4105; $excel.CalculateFull(); $excel.EnableEvents = $true
+    # Keep events off in this dedicated build instance through SaveAs and Close.
+    $excel.Calculation = -4105; $excel.CalculateFull()
     $stage = 'Excelファイル保存'
     $book.SaveAs($output,52)
     $book.Close($false)
