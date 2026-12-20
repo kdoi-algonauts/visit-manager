@@ -45,11 +45,11 @@ try {
             }
         }
     }
-    $people.Range('G8:G507').FillDown()
+    $people.Range('H8:H507').FillDown()
     $schedule.Range('J8:K207').FillDown()
     $reservations.Range('M8:U3007').FillDown()
     $month.Range('A8:J3007').FillDown()
-    $people.Range('A8:F507').ClearContents()
+    $people.Range('A8:G507').ClearContents()
     $schedule.Range('A8:I207').ClearContents()
     $policy.Range('A8:C20').ClearContents()
     $reservations.Range('A8:L3007').ClearContents()
@@ -122,7 +122,7 @@ try {
     Add-Button $guide "A1:B1" "本日の予定" "ShowToday"
     $guide.Range("C1:D1").Merge()
     $guide.Range("C1").Formula = '=IF(''氏名検索''!$B$3<>"READY","DB未読込・登録不可",IF(COUNTIFS(''予約管理''!$D$8:$D$3007,"<"&TODAY(),''予約管理''!$J$8:$J$3007,"予約済み")>0,"過去未確定あり",""))'
-    $people.Range('G:G').EntireColumn.Hidden = $true
+    $people.Range('H:H').EntireColumn.Hidden = $true
     $guide.Range('G:W').EntireColumn.Hidden = $true
     $reservations.Range('M:U').EntireColumn.Hidden = $true
     $cal.Range('H:U').EntireColumn.Hidden = $true
@@ -148,7 +148,8 @@ try {
     }
     $cal.Range('B3').Locked = $false
     $guide.Range('B4:F4,B9:F9,B15:F18,B20:F21').Locked = $false
-    $people.Range('B8:F507').Locked = $false
+    $people.Range('B8:G507').Locked = $false
+    $people.Range('G8:G507').NumberFormat = '@'
     $schedule.Range('B8:I207').Locked = $false
     $policy.Range('B8:C20').Locked = $false
     $homeSheet.Range('L:U').EntireColumn.Hidden = $true

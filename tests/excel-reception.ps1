@@ -50,11 +50,11 @@ try {
     $tomorrow = [datetime]::Today.AddDays(1).ToString('yyyy-MM-dd')
     $yesterday = [datetime]::Today.AddDays(-1).ToString('yyyy-MM-dd')
     $fixtures = @{
-        resident_master = @('1,山田太郎,ヤマダ タロウ,yamada taro,従来,alive',
-                            '2,山田花子,ヤマダ ハナコ,yamada hanako,ユニット,end_of_life',
-                            '3,山本春,ヤマモト ハル,yamamoto haru,従来,alive',
-                            '4,山本夏,ヤマモト ナツ,yamamoto natsu,従来,alive',
-                            '5,未確五郎,ミカク ゴロウ,mikaku goro,従来,alive')
+        resident_master = @('1,山田太郎,ヤマダ タロウ,yamada taro,従来,alive,',
+                            '2,山田花子,ヤマダ ハナコ,yamada hanako,ユニット,end_of_life,',
+                            '3,山本春,ヤマモト ハル,yamamoto haru,従来,alive,',
+                            '4,山本夏,ヤマモト ナツ,yamamoto natsu,従来,alive,',
+                            '5,未確五郎,ミカク ゴロウ,mikaku goro,従来,alive,')
         visit_schedule = @('1,,,09:00,17:00,ALL,open,,','2,,,10:30,11:00,従来,slot,1,',
                            '3,,,11:00,11:30,従来,slot,1,',"4,$tomorrow,,13:00,13:30,従来,slot,1,")
         visit_reservations = @("$($tomorrow.Replace('-',''))1030aaM,3,山本春,$tomorrow,10:30,11:00,従来,子,1,booked,,",

@@ -23,7 +23,7 @@ class ResilienceTests(unittest.TestCase):
         self.assertEqual(sum(r[-1]=="実施済み" for r in future),2)
         self.assertEqual(sum(r[-1]=="実績未確定" for r in future),3)
         self.assertEqual(sum(r[-1]=="予約済み" for r in future),43)
-        self.assertEqual(len(tables[2][1][3:]),100)
+        self.assertEqual(len(tables[2][1][3:]),200)
         self.assertEqual(tables[2][1][3][2:4],("従来","通常"))
         self.assertEqual(tables[2][1][4][2:4],("ユニット","看取り"))
         self.assertEqual(sum("–" in x for r in tables[0][1] for x in r if isinstance(x,str)),48)

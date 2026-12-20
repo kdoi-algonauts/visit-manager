@@ -18,7 +18,7 @@ import uno
 SHEET_NAMES = ("氏名検索","入居者管理","日時管理","制約設定","予約管理","月間カレンダー","月間予約一覧","受付","本日の予定")
 NAMES = ('resident_master', 'visit_schedule', 'visit_policy', 'visit_reservations')
 HEADERS = (
-    ('id', 'name', 'name_katakana', 'name_romaji', 'affiliation', 'status'),
+    ('id', 'name', 'name_katakana', 'name_romaji', 'affiliation', 'status', 'room'),
     ('id', 'date', 'day_of_week', 'start_time', 'end_time', 'affiliation', 'rule_type', 'capacity', 'description'),
     ('key', 'value', 'description'),
     ('id', 'resident_id', 'name', 'date', 'start_time', 'end_time', 'affiliation_at_booking', 'relationship', 'visitors_count', 'status', 'changed_from_id', 'confirmed_at'),
