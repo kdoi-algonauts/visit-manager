@@ -4,7 +4,7 @@ import json, os, re, shutil, subprocess, tempfile, time, zipfile
 from pathlib import Path
 from xml.etree import ElementTree as ET
 import uno
-from lo_adapter import SHEET_NAMES
+from lo_adapter import SHEET_NAMES, QUICK_CHOICES
 ROOT=Path(__file__).resolve().parent.parent
 OUT=ROOT/"面会管理.ods"
 def prop(k,v):
@@ -105,8 +105,8 @@ def configure(d):
     button(8,"E3:F3","来訪を確認","today_completed")
     button(8,"G3:I3","来訪なし","today_no_show")
     button(7,"A1:B1","本日の予定","today_view")
-    sh[7].getCellRangeByName("C1:F1").merge(True)
-    sh[7].getCellRangeByName("C1").Formula="""=IF('氏名検索'.$B$3<>"READY";"DB未読込・登録不可";IF(COUNTIFS('予約管理'.$D$8:$D$3007;"<"&TODAY();'予約管理'.$J$8:$J$3007;"予約済み")>0;"過去未確定あり（本日の予定）";""))"""
+    sh[7].getCellRangeByName("C1:D1").merge(True)
+    sh[7].getCellRangeByName("C1").Formula="""=IF('氏名検索'.$B$3<>"READY";"DB未読込・登録不可";IF(COUNTIFS('予約管理'.$D$8:$D$3007;"<"&TODAY();'予約管理'.$J$8:$J$3007;"予約済み")>0;"過去未確定あり";""))"""
     for i in (1,2):
         button(i,"B4","新規追加","add_current");button(i,"C4","DB保存","save_current");button(i,"D4","戻る","home")
     sh[3].getCellRangeByName("B4").String=""
@@ -115,7 +115,7 @@ def configure(d):
     button(4,"D4","戻る","home")
     button(5,"F1","今月","calendar_month");button(5,"C1","前月","calendar_previous");button(5,"D1","今日に戻る","calendar_today");button(5,"E1","翌月","calendar_next");button(5,"G3","氏名検索へ","home");button(5,"G4","全件一覧","month_view");button(6,"H3","カレンダーへ","calendar_view")
     for i in range(1,7):button(i,"A1:B1","受付へ","guide")
-    for a,l,f in [("A3","全員の月間予定","calendar_all"),("B3","入居者管理","people"),("C3","日時管理","schedule"),("D3","制約設定","policy"),("E3","予約一覧","reservations"),("F3","DB再読込","load_all"),("E6:F6","対象者の予定","calendar_view"),("B23:F23","予約登録","register_visit"),("B11:F11","状態更新","update_visit")]:button(7,a,l,f)
+    for a,l,f in [("A3","全員の月間予定","calendar_all"),("B3","入居者管理","people"),("C3","日時管理","schedule"),("D3","制約設定","policy"),("E3","予約一覧","reservations"),("F3","DB再読込","load_all"),("E6:F6","対象者の予定","calendar_view"),("B23:F23","予約登録","register_visit"),("D11:F11","状態更新","update_visit")]:button(7,a,l,f)
     sh[1].Columns.getByIndex(6).IsVisible=False
     for col in range(6,23):sh[7].Columns.getByIndex(col).IsVisible=False
     for col in range(12,21):sh[4].Columns.getByIndex(col).IsVisible=False
@@ -127,10 +127,16 @@ def configure(d):
     for col in range(11,21): sh[0].Columns.getByIndex(col).IsVisible=False
     for col in (11,12,13): sh[2].Columns.getByIndex(col).IsVisible=False
     for col in (4,5,6): sh[3].Columns.getByIndex(col).IsVisible=False
-    for i,spans in [(7,"B4 B15 B17 B18 B21"),(2,"B8:B207 D8:E207 H8:H207"),(3,"B8 B10")]:
+    locale=uno.createUnoStruct("com.sun.star.lang.Locale")
+    locale.Language="ja";locale.Country="JP"
+    date_format='YYYY/MM/DD"（"NN"）"'
+    code=d.NumberFormats.queryKey(date_format,locale,True)
+    if code<0:code=d.NumberFormats.addNew(date_format,locale)
+    sh[7].getCellRangeByName("B15").NumberFormat=code
+    for i,spans in [(7,"B4 B15 B17 B18"),(2,"B8:B207 D8:E207 H8:H207"),(3,"B8 B10")]:
         for span in spans.split():
             rng=sh[i].getCellRangeByName(span);v=rng.Validation;v.ShowErrorMessage=False;rng.Validation=v
-    for i,spans in [(7,"B9 B10 B16 B20"),(1,"D8:D507 E8:E507"),(2,"C8:C207 F8:F207 G8:G207")]:
+    for i,spans in [(7,"B9 B10 B16 B20 B21"),(1,"D8:D507 E8:E507"),(2,"C8:C207 F8:F207 G8:G207")]:
         for span in spans.split():
             rng=sh[i].getCellRangeByName(span);v=rng.Validation
             v.ShowErrorMessage=True;v.ErrorAlertStyle=uno.Enum("com.sun.star.sheet.ValidationAlertStyle","STOP")
@@ -152,11 +158,10 @@ def configure(d):
         uno.invoke(d.Events,"replaceByName",("OnPrepareUnload",uno.Any("[]com.sun.star.beans.PropertyValue",(prop("EventType","Script"),prop("Script",uri("close_app"))))))
     except Exception as exc:print("Warning: close backup event unavailable; save-time export remains enabled:",exc)
     for r in (0,23,24,25):sh[7].Rows.getByIndex(r).Height=700
-    button(7,"A24","バックアップ出力","manual_backup")
-    sh[7].getCellRangeByName("B24:F24").merge(True)
-    sh[7].getCellRangeByName("B24").String="未出力"
-    button(7,"A25:B25","変更 / 中止","start_change")
-    sh[7].getCellRangeByName("C25:F25").merge(True)
+    button(7,"E1:F1","バックアップ出力","manual_backup")
+    button(7,"B11:C11","予約を変更","start_change")
+    for fn,addr in QUICK_CHOICES.items():button(7,addr,"",fn)
+    for index in (23,24):sh[7].Rows.getByIndex(index).IsVisible=False
     sh[7].getCellRangeByName("X4").Value=0
     sh[7].Columns.getByIndex(23).IsVisible=False
     sh[7].getCellRangeByName("A26:F26").merge(True)

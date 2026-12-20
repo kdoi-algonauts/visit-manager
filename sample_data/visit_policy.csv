@@ -4,3 +4,5 @@ gap_mode,clear_days,clear_days=丸日数を空ける / date_difference=日付差
 max_future_bookings,1,同一入居者が保持できる未来予約の上限
 booking_horizon_days,90,本日から予約できる日数（空欄は上限なし・0は本日のみ）
 booking_end_date,,予約可能最終日 YYYY-MM-DD（空欄は上限なし）
+relationship_options,配偶者|子|孫|兄弟姉妹|親族|友人|その他,続柄の候補（半角 | 区切り・表示順）
+max_visitors,3,1組あたりの人数上限（看取りを含む）

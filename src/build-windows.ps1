@@ -85,7 +85,7 @@ try {
         @('C3','日時管理','ShowSchedule'), @('D3','制約設定','ShowPolicy'),
         @('E3','予約一覧','ShowVisits'), @('F3','DB再読込','ReloadAll'),
         @('E6:F6','対象者の予定','ShowCalendar'),
-        @('B23:F23','予約登録','RegisterVisit'), @('B11:F11','状態更新','UpdateVisitStatus'))) {
+        @('B23:F23','予約登録','RegisterVisit'), @('D11:F11','状態更新','UpdateVisitStatus'))) {
         Add-Button $guide $entry[0] $entry[1] $entry[2]
     }
     $today.Range("A2").Value2 = "本日の予定・過去未確定"
@@ -104,8 +104,8 @@ try {
     Add-Button $today "E3:F3" "来訪を確認" "TodayCompleted"
     Add-Button $today "G3:I3" "来訪なし" "TodayNoShow"
     Add-Button $guide "A1:B1" "本日の予定" "ShowToday"
-    $guide.Range("C1:F1").Merge()
-    $guide.Range("C1").Formula = '=IF(''氏名検索''!$B$3<>"READY","DB未読込・登録不可",IF(COUNTIFS(''予約管理''!$D$8:$D$3007,"<"&TODAY(),''予約管理''!$J$8:$J$3007,"予約済み")>0,"過去未確定あり（本日の予定）",""))'
+    $guide.Range("C1:D1").Merge()
+    $guide.Range("C1").Formula = '=IF(''氏名検索''!$B$3<>"READY","DB未読込・登録不可",IF(COUNTIFS(''予約管理''!$D$8:$D$3007,"<"&TODAY(),''予約管理''!$J$8:$J$3007,"予約済み")>0,"過去未確定あり",""))'
     $people.Range('G:G').EntireColumn.Hidden = $true
     $guide.Range('G:W').EntireColumn.Hidden = $true
     $reservations.Range('M:U').EntireColumn.Hidden = $true
@@ -116,7 +116,8 @@ try {
         $month.PageSetup.PrintArea = '$A$1:$H$7'; $month.PageSetup.Orientation = 2; $month.PageSetup.Zoom = $false; $month.PageSetup.FitToPagesWide = 1; $month.PageSetup.FitToPagesTall = $false; $month.PageSetup.PrintTitleRows = '$7:$7'
     } catch { Write-Warning 'Check printer / page setup manually.' }
     # Restore formats after formula transfer and FillDown, including blank rows.
-    $guide.Range('B13:C13,B15:F15,Q40:Q129').NumberFormat = 'yyyy-mm-dd'
+    $guide.Range('B13:C13,Q40:Q129').NumberFormat = 'yyyy-mm-dd'
+    $guide.Range('B15:F15').NumberFormat = '[$-411]yyyy/mm/dd"（"ddd"）"'
     $guide.Range('B17:F18,R40:S239').NumberFormat = '[h]:mm'
     $homeSheet.Range('P5,B10,D7,H7,U6,G17:G36,O40:O129').NumberFormat = 'yyyy-mm-dd'
     $reservations.Range('D8:D3007').NumberFormat = 'yyyy-mm-dd'
@@ -137,18 +138,20 @@ try {
     $homeSheet.Range('L:U').EntireColumn.Hidden = $true
     $schedule.Range('L:N').EntireColumn.Hidden = $true
     $policy.Range('E:G').EntireColumn.Hidden = $true
-    foreach($entry in @(@($guide,'B4'),@($guide,'B15'),@($guide,'B17'),@($guide,'B18'),@($guide,'B21'),@($schedule,'B8:B207'),@($schedule,'D8:E207'),@($schedule,'H8:H207'))) {
+    foreach($entry in @(@($guide,'B4'),@($guide,'B15'),@($guide,'B17'),@($guide,'B18'),@($schedule,'B8:B207'),@($schedule,'D8:E207'),@($schedule,'H8:H207'))) {
         $entry[0].Range($entry[1]).Validation.ShowError = $false
     }
-    foreach($entry in @(@($guide,'B9'),@($guide,'B10'),@($guide,'B16'),@($guide,'B20'),@($people,'D8:D507'),@($people,'E8:E507'),@($schedule,'C8:C207'),@($schedule,'F8:F207'),@($schedule,'G8:G207'))) {
+    foreach($entry in @(@($guide,'B9'),@($guide,'B10'),@($guide,'B16'),@($guide,'B20'),@($guide,'B21'),@($people,'D8:D507'),@($people,'E8:E507'),@($schedule,'C8:C207'),@($schedule,'F8:F207'),@($schedule,'G8:G207'))) {
         $entry[0].Range($entry[1]).Validation.ShowError = $true
     }
     $guide.Range("A1:F1,A24:F26").RowHeight = 26
-    Add-Button $guide "A24" "バックアップ出力" "BackupNow"
-    $guide.Range("B24:F24").Merge()
-    $guide.Range("B24").Value2 = "未出力"
-    Add-Button $guide "A25:B25" "変更 / 中止" "StartChange"
-    $guide.Range("C25:F25").Merge()
+    Add-Button $guide "E1:F1" "バックアップ出力" "BackupNow"
+    Add-Button $guide "B11:C11" "予約を変更" "StartChange"
+    Add-Button $guide "A24:C24" "" "ChooseFirst"
+    Add-Button $guide "D24:F24" "" "ChooseSecond"
+    Add-Button $guide "A25:C25" "" "ChooseThird"
+    Add-Button $guide "D25:F25" "" "ChooseFourth"
+    $guide.Rows("24:25").Hidden = $true
     $guide.Range("X4").Value2 = 0
     $guide.Range("X:X").EntireColumn.Hidden = $true
     $guide.Range("A26:F26").Merge()

@@ -84,7 +84,7 @@ class ResilienceTests(unittest.TestCase):
             obj.getDataArray.return_value=(("長男",),)
             return obj
         for fail in (False,True):
-            with patch.object(a,"confirm",return_value=True),patch.object(a,"guard"),patch.object(a,"ensure_saved"),patch.object(a,"calc"),patch.object(a,"guard_selection"),patch.object(a,"raw_rows",return_value=rows),patch.object(a,"cell",side_effect=cell),patch.object(a,"put") as put,patch.object(a,"write",side_effect=RuntimeError("disk") if fail else None) as w,patch.object(a,"clear_change"),patch.object(a,"clear_draft"),patch.object(a,"refresh_next"),patch.object(a,"notify"):
+            with patch.object(a,"confirm",return_value=True),patch.object(a,"guard"),patch.object(a,"ensure_saved"),patch.object(a,"calc"),patch.object(a,"guard_selection"),patch.object(a,"raw_rows",side_effect=lambda i:rows if i==3 else [("relationship_options","長男|親族",""),("max_visitors",3,"")]),patch.object(a,"cell",side_effect=cell),patch.object(a,"put") as put,patch.object(a,"write",side_effect=RuntimeError("disk") if fail else None) as w,patch.object(a,"clear_change"),patch.object(a,"clear_draft"),patch.object(a,"refresh_next"),patch.object(a,"notify"):
                 if fail:
                     with self.assertRaises(RuntimeError):a.register_visit.__wrapped__()
                     self.assertEqual(put.call_args.args[1],rows)

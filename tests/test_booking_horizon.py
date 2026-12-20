@@ -9,7 +9,7 @@ class BookingHorizonTests(unittest.TestCase):
     def test_policy_round_trip(self):
         with tempfile.TemporaryDirectory() as d:
             p=Path(d)/"policy.csv"
-            rows=[("min_gap_days","3",""),("gap_mode","clear_days",""),("max_future_bookings","1",""),("booking_horizon_days","0",""),("booking_end_date","2027-02-28","")]
+            rows=[("relationship_options","子|孫",""),("max_visitors","3",""),("min_gap_days","3",""),("gap_mode","clear_days",""),("max_future_bookings","1",""),("booking_horizon_days","0",""),("booking_end_date","2027-02-28","")]
             with p.open("w",encoding="utf-8-sig",newline="") as f:csv.writer(f).writerows([a.HEADERS[2]]+rows)
             with patch.object(a,"db_path",return_value=p):
                 decoded=a.read_rows(2)
@@ -19,7 +19,7 @@ class BookingHorizonTests(unittest.TestCase):
                 for invalid in (-1,0.5,"abc"):
                     with self.assertRaises(ValueError):a.validate(2,decoded[:-2]+[("booking_horizon_days",invalid,""),decoded[-1]])
     def test_optional_blank_and_required_keys(self):
-        rows=[("min_gap_days",3,""),("gap_mode","clear_days",""),("max_future_bookings",1,""),("booking_horizon_days","",""),("booking_end_date","","")]
+        rows=[("relationship_options","子|孫",""),("max_visitors","3",""),("min_gap_days",3,""),("gap_mode","clear_days",""),("max_future_bookings",1,""),("booking_horizon_days","",""),("booking_end_date","","")]
         self.assertEqual(a.validate(2,rows)[-2:], [("booking_horizon_days","",""),("booking_end_date","","")])
         with self.assertRaises(ValueError):a.validate(2,rows[:-1])
     def test_calc_policy_uses_builtin_standard_format(self):

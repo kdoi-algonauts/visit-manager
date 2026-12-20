@@ -112,6 +112,33 @@ def read_rows(i):
     return [tuple(decode(3,3,v) if i==2 and r[0]=="booking_end_date" and j==1 and v else decode(i,j,v)
                   for j,v in enumerate(r)) for r in rows[1:]]
 
+def relationship_options(value):
+    options = text(value).split("|")
+    if any(not option or text(option) != option.strip(" 　") for option in options):
+        raise ValueError("続柄は前後の空白や空の項目を除き、半角 | で区切ってください。")
+    if len(set(options)) != len(options):
+        raise ValueError("続柄の選択肢が重複しています。")
+    return options
+
+def visitor_limit(value):
+    limit = positive(value)
+    if limit > 32767:
+        raise ValueError("人数上限がリストの表示可能件数を超えています。")
+    return limit
+
+def visitor_policy(rows):
+    values = {key:value for key,value,_ in rows}
+    return relationship_options(values["relationship_options"]), visitor_limit(values["max_visitors"])
+
+def check_visitors(rows, relation, count):
+    options, limit = visitor_policy(rows)
+    if relation not in options:
+        raise ValueError("現在の選択肢から続柄を選んでください。")
+    count = positive(count)
+    if count > limit:
+        raise ValueError(f"人数は1～{limit}名までです。")
+    return count
+
 def validate(i,rows,resident_ids=None):
     ids=set(); result=[]
     for r in rows:
@@ -130,6 +157,8 @@ def validate(i,rows,resident_ids=None):
             if a[0]=="min_gap_days":
                 if not a[1].isdigit(): raise ValueError("面会間隔不正")
             elif a[0]=="max_future_bookings": positive(a[1])
+            elif a[0]=="relationship_options": relationship_options(a[1])
+            elif a[0]=="max_visitors": visitor_limit(a[1])
             elif a[0]=="gap_mode":
                 if a[1] not in ("clear_days","date_difference"): raise ValueError("間隔モード不正")
             elif a[0]=="booking_horizon_days":
@@ -141,7 +170,7 @@ def validate(i,rows,resident_ids=None):
             if not all(a[j] for j in (1,2,3,4,5,6,7,8,9)) or a[4]>=a[5] or a[6] not in AFF or a[9] not in VISIT: raise ValueError("予約データ不正")
             if resident_ids is not None and a[1] not in resident_ids: raise ValueError("入居者ID不明")
         result.append(a)
-    if i==2 and len(ids)!=5: raise ValueError("visit_policy.csv の設定は5件必要です。sample_data の設定キーと照合してください。")
+    if i==2 and len(ids)!=7: raise ValueError("visit_policy.csv の設定は7件必要です。sample_data の設定キーと照合してください。")
     return result
 
 def validated(i,rows):
@@ -151,7 +180,21 @@ def put(i,rows):
     width=len(HEADERS[i])
     range_db(i).setDataArray(tuple(rows)+tuple(("",)*width for _ in range(LIMITS[i]-len(rows))))
 
-def calc(): doc().calculateAll()
+def calc(): doc().calculate()
+
+@contextmanager
+def batch_search():
+    document=doc()
+    auto=document.isAutomaticCalculationEnabled()
+    document.lockControllers()
+    try:
+        if auto:document.enableAutomaticCalculation(False)
+        yield
+    finally:
+        try:
+            if auto:document.enableAutomaticCalculation(True)
+        finally:document.unlockControllers()
+
 
 _lock_depth=0
 _baseline=None
@@ -293,7 +336,7 @@ def backup_now():
         with db_lock():_backup_locked()
     except Exception as exc:
         try:
-            cell(7,"B24").String="バックアップ更新失敗（CSVとは別）"
+            cell(7,"C2").String="バックアップ更新失敗"
             notify("バックアップ更新失敗。直前のCSV保存結果とは別です: "+str(exc),True)
         except Exception as warning:print("Backup warning:",exc,warning)
 
@@ -320,7 +363,7 @@ def _backup_locked():
             day=p.name[:8]
             if day in seen or day<(now.date()-timedelta(days=29)).strftime("%Y%m%d"):shutil.rmtree(p)
             else:seen.add(day)
-        cell(7,"B24").String="バックアップ更新: "+now.strftime("%m/%d %H:%M")
+        cell(7,"C2").String="最終出力 "+now.strftime("%m/%d %H:%M")
 
 
 def close_app(*args):
@@ -357,7 +400,16 @@ def confirm(message):
 
 # The spreadsheet owns all decision flags; this mapping only controls layout.
 UI_GROUPS=(("V5",6,7),("V6",8,11),("V5",12,12),("V7",13,15),("V11",16,16),("V8",17,18),("V7",19,19),("V9",20,22),("V10",23,23))
-UI_BUTTONS={"calendar_view":("V5","E6:F6"),"update_visit":("V6","B11:F11"),"register_visit":("V10","B23:F23")}
+UI_BUTTONS={"calendar_view":("V5","E6:F6"),"update_visit":("V6","D11:F11"),"start_change":("V6","B11:C11"),"register_visit":("V10","B23:F23")}
+
+QUICK_CHOICES={"choose_first":"A24:C24","choose_second":"D24:F24",
+               "choose_third":"A25:C25","choose_fourth":"D25:F25"}
+
+def name_choices():
+    if not input_cell("B4").String or cell(0,"L6").Value or cell(0,"D4").Value<2:
+        return {}
+    return {key:cell(7,f"M{17+i}").String for i,key in enumerate(QUICK_CHOICES)
+            if i<cell(0,"D4").Value}
 
 def refresh_ui():
     calc()
@@ -365,10 +417,18 @@ def refresh_ui():
     flags={flag:cell(7,flag).Value==1 for flag,_,_ in UI_GROUPS}
     if flags["V6"] and cell(0,"B7").Value+cell(0,"F7").Value==1 and not input_cell("B13").String:
         input_cell("B13").String=cell(7,"N40").String
+    changing=bool(cell(7,RECEPTION["ChangeIdCell"]).Value)
+    candidates={} if flags["V5"] else name_choices()
+    for idx,shown in ((23,len(candidates)>0),(24,len(candidates)>2)):
+        line=s.Rows.getByIndex(idx)
+        if line.IsVisible!=shown:line.IsVisible=shown
+    slots=s.getCellRangeByName("A27:F228").Rows
+    if slots.IsVisible!=flags["V11"]:slots.IsVisible=flags["V11"]
     for flag,first,last in UI_GROUPS:
         for row in range(first-1,last):
             obj=s.Rows.getByIndex(row)
-            if obj.IsVisible!=flags[flag]:obj.IsVisible=flags[flag]
+            visible=flags[flag] and not (changing and row in (8,9))
+            if obj.IsVisible!=visible:obj.IsVisible=visible
     # Calc form controls may not automatically follow hidden rows. Position
     # visible controls using their current cell bounds; collapse and disable
     # controls on hidden rows instead of leaving floating clickable buttons.
@@ -376,10 +436,20 @@ def refresh_ui():
     for i in range(page.Count):
         shape=page.getByIndex(i)
         model=getattr(shape,"Control",None)
-        if model is None or model.Name not in UI_BUTTONS:continue
-        flag,addr=UI_BUTTONS[model.Name];shown=flags[flag]
+        if model is None:continue
+        if model.Name in QUICK_CHOICES:
+            addr=QUICK_CHOICES[model.Name]
+            model.Label=candidates.get(model.Name,"")
+            shown=bool(model.Label)
+        elif model.Name in UI_BUTTONS:
+            flag,addr=UI_BUTTONS[model.Name];shown=flags[flag]
+        else:continue
         rng=s.getCellRangeByName(addr)
-        if model.Name=="register_visit":model.Label="変更を確定" if cell(7,RECEPTION["ChangeIdCell"]).Value else "予約を確定"
+        if model.Name=="register_visit":model.Label="変更を確定" if changing else "予約を確定"
+        if model.Name=="update_visit":shown=shown and not changing
+        if model.Name=="start_change":
+            model.Label="変更をやめる" if changing else "予約を変更"
+            shown=shown and (changing or cell(0,"B7").Value>0)
         model.Enabled=shown
         try:
             props=shape.getPropertySetInfo()
@@ -413,6 +483,21 @@ def action(fn):
                 protect_all()
             finally:_busy=False
     return wrapped
+
+def configure_visitor_lists(rows):
+    options, limit = visitor_policy(rows)
+    for key, column, choices in (("H10","T",options), ("J10","U",range(1,limit+1))):
+        end = 39 + len(choices)
+        cell(7, f"{column}40:{column}{end}").setDataArray(tuple((v,) for v in choices))
+        target = input_cell(key)
+        rule = target.Validation
+        rule.Type = uno.Enum("com.sun.star.sheet.ValidationType","LIST")
+        rule.setFormula1(f"${column}$40:${column}${end}")
+        rule.ShowList = 1
+        rule.ShowErrorMessage = True
+        rule.ErrorAlertStyle = uno.Enum("com.sun.star.sheet.ValidationAlertStyle","STOP")
+        rule.ErrorMessage = "現在のリストから選んでください。"
+        target.Validation = rule
 
 def policy_lists():
     ranges={"min_gap_days":"$E$8:$E$38","gap_mode":"$F$8:$F$9","max_future_bookings":"$G$8:$G$17"}
@@ -456,6 +541,7 @@ def load_core():
         for i,rows in enumerate(allrows):
             validate(i,rows,{str(positive(r[0])) for r in allrows[0]} if i==3 else None)
         for i,rows in enumerate(allrows): put(i,rows)
+        configure_visitor_lists(allrows[2])
         try:policy_lists()
         except Exception as exc: print("Policy list warning:",exc)
         cell(0,"B3").String="READY"
@@ -490,6 +576,7 @@ def save_current(*args):
         warnings=change_warnings(i,raw_rows(i),raw_rows(0),raw_rows(3))
         if warnings and not confirm("既存予約への影響を確認してください:\n"+"\n".join(warnings[:10])+"\n保存しますか？"):return
     write(i)
+    if i==2:configure_visitor_lists(raw_rows(2))
     if i==0:
         input_cell("B4").String="";reset_name_input()
     else:refresh_next()
@@ -519,11 +606,11 @@ def register_visit(*args):
         if old is None or old[3]<date_serial(date.today()):raise ValueError("変更元予約が無効です。")
     if len(rows)>=LIMITS[3]: raise ValueError("予約行数上限。管理者へ連絡してください。")
     relation=text(cell(0,"H10").String)
-    if relation not in tuple(r[0] for r in cell(0,"T40:T51").getDataArray()): raise ValueError("続柄をリストから選択してください。")
+    visitors=check_visitors(raw_rows(2),relation,cell(0,"J10").Value)
     row=(max((positive(r[0]) for r in rows),default=0)+1,positive(cell(0,"L6").Value),text(cell(0,"D6").String),
          cell(0,"B10").Value,cell(0,"D10").Value,cell(0,"F10").Value,cell(0,"F6").String,
-         relation,positive(cell(0,"J10").Value),"予約済み",change_id or "","")
-    before=cell(7,"C25").String if change_id else "新規予約"
+         relation,visitors,"予約済み",change_id or "","")
+    before=cell(7,"X6").String if change_id else "新規予約"
     if not confirm(f"{before}\n{row[2]} {(EPOCH+timedelta(days=row[3])):%Y/%m/%d} {fmt_time(row[4])}～{fmt_time(row[5])} {relation} {row[8]}名\n確定しますか？"):return
     updated=[r[:9]+("取消",)+r[10:] if change_id and r[0]==change_id else r for r in rows]+[row]
     commit_visit_rows(rows,updated)
@@ -614,8 +701,31 @@ def reset_name_input():
     clear_draft()
     input_cell("B10").String=""
     cell(0,"O4").String=input_cell("B4").String
+    clear_next()
     refresh_name_list()
-    refresh_next()
+    if cell(0,"L6").Value>0 and not cell(0,"L7").String:
+        refresh_next()
+    elif cell(7,"V8").Value==1:
+        input_cell("B10").Value=cell(0,"O40").Value
+
+def choose_name(key):
+    with batch_search():
+        calc()
+        label=name_choices().get(key)
+        button=sheet(7).DrawPage.Forms.getByName("VisitControls").getByName(key)
+        if not label or label!=button.Label or input_cell("B4").String!=cell(0,"O4").String:
+            raise ValueError("候補が変わりました。氏名を再検索してください。")
+        input_cell("B4").String=label
+        reset_name_input()
+
+@action
+def choose_first(*args):choose_name("choose_first")
+@action
+def choose_second(*args):choose_name("choose_second")
+@action
+def choose_third(*args):choose_name("choose_third")
+@action
+def choose_fourth(*args):choose_name("choose_fourth")
 
 def date_serial(d): return (d-EPOCH).days
 
@@ -643,7 +753,7 @@ def home_changed(*args):
 
 @action
 def _name_changed(*args):
-    reset_name_input()
+    with batch_search():reset_name_input()
 
 @action
 def _input_changed(*args):
@@ -932,7 +1042,7 @@ def change_warnings(index, proposed, people, visits):
 
 def clear_change():
     cell(7,RECEPTION["ChangeIdCell"]).Value=0
-    cell(7,"C25").String=""
+    cell(7,"X6").String=""
 
 @action
 def start_change(*args):
@@ -943,7 +1053,7 @@ def start_change(*args):
     old=next((r for r in raw_rows(3) if r[0]==rid and r[1]==cell(0,"L6").Value and r[9]=="予約済み" and r[3]>=date_serial(date.today())),None)
     if old is None:raise ValueError("変更する未来予約を選択してください。")
     cell(7,RECEPTION["ChangeIdCell"]).Value=rid
-    cell(7,"C25").String=f"変更前 {(EPOCH+timedelta(days=old[3])):%m/%d} {fmt_time(old[4])}～{fmt_time(old[5])} {old[7]} {int(old[8])}名"
+    cell(7,"X6").String=f"変更前 {(EPOCH+timedelta(days=old[3])):%m/%d} {fmt_time(old[4])}～{fmt_time(old[5])} {old[7]} {int(old[8])}名"
     clear_draft()
     input_cell("B10").Value=old[3]
     refresh_next()
@@ -962,4 +1072,4 @@ def start_change(*args):
 @action
 def manual_backup(*args):backup_now()
 
-g_exportedScripts=(refresh_calendar_notes,manual_backup,start_change,today_view,today_completed,today_pending,today_no_show,today_double_click,close_app,open_app,guide,calendar_all,home_changed,calendar_previous,calendar_next,calendar_month,calendar_today,calendar_changed,load_all,save_current,add_current,register_visit,update_visit,home,people,schedule,policy,reservations,calendar_view,month_view)
+g_exportedScripts=(choose_first,choose_second,choose_third,choose_fourth,refresh_calendar_notes,manual_backup,start_change,today_view,today_completed,today_pending,today_no_show,today_double_click,close_app,open_app,guide,calendar_all,home_changed,calendar_previous,calendar_next,calendar_month,calendar_today,calendar_changed,load_all,save_current,add_current,register_visit,update_visit,home,people,schedule,policy,reservations,calendar_view,month_view)
