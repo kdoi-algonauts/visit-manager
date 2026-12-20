@@ -12,7 +12,7 @@ class WorkflowTests(unittest.TestCase):
         sheet.DrawPage.Count=0
         cells={}
         def cell(n,key):
-            return cells.setdefault((n,key),Mock(Value=flags.get(key,0),String=""))
+            return cells.setdefault((n,key),Mock(Value=flags.get(key,0),String=flags.get(key,"") if key=="X4" else ""))
         with patch.object(a,"sheet",return_value=sheet),patch.object(a,"cell",side_effect=cell),patch.object(a,"calc"):
             a.refresh_ui()
         return {i+1:r.IsVisible for i,r in enumerate(rows)}
@@ -35,13 +35,14 @@ class WorkflowTests(unittest.TestCase):
         self.assertTrue(visible[8] and visible[17] and visible[18] and visible[23])
         self.assertFalse(visible[16])
     def test_editing_keeps_actions_visible_without_valid_slot(self):
-        visible=self.show({"V5":1,"V6":1,"V7":1,"X4":2})
+        visible=self.show({"V5":1,"V6":1,"V7":1,"X4":"202612201000aaM"})
         self.assertTrue(visible[10] and visible[23])
         self.assertFalse(visible[9] or visible[11])
     def test_cancel_requires_confirmation_and_refresh(self):
-        rows=[(5,1,"山田太郎",50000,.5,.55,"従来","長男",2,"予約済み","","")]
+        rid=a.next_visit_id([],50000,.5,"M")
+        rows=[(rid,1,"山田太郎",50000,.5,.55,"従来","長男",2,"予約済み","","")]
         inputs={"B13":Mock(String="12/22 11:00 (予約5)")}
-        engine={"X4":Mock(Value=0),"B13":Mock(Value=5),"L6":Mock(Value=1),"D6":Mock(String="山田太郎")}
+        engine={"X4":Mock(String=""),"B13":Mock(String=rid),"L6":Mock(Value=1),"D6":Mock(String="山田太郎")}
         for yes in (False,True):
             with patch.object(a,"guard"),patch.object(a,"ensure_saved"),patch.object(a,"calc"),patch.object(a,"guard_selection"),patch.object(a,"cell",side_effect=lambda n,k:engine[k]),patch.object(a,"input_cell",side_effect=lambda k:inputs[k]),patch.object(a,"raw_rows",return_value=rows),patch.object(a,"confirm",return_value=yes),patch.object(a,"put") as put,patch.object(a,"write") as write,patch.object(a,"clear_change"),patch.object(a,"clear_draft"),patch.object(a,"refresh_next") as refresh,patch.object(a,"notify"):
                 a.cancel_visit.__wrapped__()

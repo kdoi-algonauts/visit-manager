@@ -51,7 +51,7 @@ class VisitorPolicyTests(unittest.TestCase):
         self.assertEqual(a.check_visitors(rows,"知人",2),2)
 
     def test_old_values_readable_but_not_allowed_for_new_bookings(self):
-        record=(1,1,"架空",45000,.5,.55,"従来","長男",5,"予約済み","","")
+        record=(a.next_visit_id([],45000,.5,"M"),1,"架空",45000,.5,.55,"従来","長男",5,"予約済み","","")
         self.assertEqual(a.validate(3,[record])[0][7:9],("長男","5"))
         with self.assertRaises(ValueError):
             a.check_visitors(self.rows,record[7],record[8])

@@ -14,9 +14,9 @@ class AffiliationTests(unittest.TestCase):
         self.assertEqual(len(a.validate(2,POLICY)),7)
 
     def test_custom_list_is_optional_eighth_key(self):
-        rows=POLICY+[("affiliations","1階|2階","")]
+        rows=POLICY+[("affiliations","1階|2階",""),("affiliation_codes","1階:A|2階:B","")]
         self.assertEqual(a.policy_affiliations(rows),("1階","2階"))
-        self.assertEqual(len(a.validate(2,rows)),8)
+        self.assertEqual(len(a.validate(2,rows)),9)
         with self.assertRaises(ValueError):a.validate(2,rows[1:])
 
     def test_invalid_lists_rejected(self):
@@ -33,7 +33,7 @@ class AffiliationTests(unittest.TestCase):
         with self.assertRaises(ValueError):a.validate(1,[slot])
 
     def test_reservation_keeps_affiliation_at_booking(self):
-        old=(1,1,"山田太郎",45000,.4,.45,"旧ユニット","子",1,"実施済み","","")
+        old=(a.next_visit_id([],45000,.4,"U"),1,"山田太郎",45000,.4,.45,"旧ユニット","子",1,"実施済み","","")
         self.assertEqual(a.validate(3,[old],{"1"})[0][6],"旧ユニット")
         with self.assertRaises(ValueError):a.validate(3,[old[:6]+("",)+old[7:]],{"1"})
 

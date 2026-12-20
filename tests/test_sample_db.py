@@ -31,7 +31,14 @@ class SampleDbTests(unittest.TestCase):
                         moved=date.fromisoformat(new[column])
                         self.assertEqual(moved,date.fromisoformat(old[column])+timedelta(days=56))
                         self.assertEqual(moved.weekday(),date.fromisoformat(old[column]).weekday())
-                    self.assertEqual(old[:column]+old[column+1:],new[:column]+new[column+1:])
+                    ignore={column}
+                    if name=="visit_reservations.csv":
+                        ignore.update((0,10))
+                        self.assertEqual(new[0][:8],moved.strftime("%Y%m%d"))
+                        self.assertEqual(new[0][8:],old[0][8:])
+                        if old[10]:
+                            self.assertEqual(new[10][8:],old[10][8:])
+                    self.assertEqual([v for i,v in enumerate(old) if i not in ignore],[v for i,v in enumerate(new) if i not in ignore])
             with self.assertRaises(FileExistsError):sample_db.create(db)
 
 if __name__=="__main__":unittest.main()

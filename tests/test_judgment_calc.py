@@ -57,6 +57,9 @@ VISITS = [
     ("5", "8", "埋枠七郎", day(10), "10:30", "11:00", "従来", "子", "1", "booked", "", ""),
 ]
 
+# Two records share yesterday's slot; allocate a different identifier per start minute.
+VISITS = [(r[3].replace("-","")+r[4].replace(":","")+("ab" if i==1 else "aa")+"M", *r[1:]) for i,r in enumerate(VISITS)]
+
 
 @unittest.skipUnless(ENABLED, "set VISIT_CALC_TESTS=1 with LibreOffice + UNO Python")
 class JudgmentTests(unittest.TestCase):

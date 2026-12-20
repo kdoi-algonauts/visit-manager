@@ -57,8 +57,8 @@ try {
                             '5,未確五郎,ミカク ゴロウ,mikaku goro,従来,alive')
         visit_schedule = @('1,,,09:00,17:00,ALL,open,,','2,,,10:30,11:00,従来,slot,1,',
                            '3,,,11:00,11:30,従来,slot,1,',"4,$tomorrow,,13:00,13:30,従来,slot,1,")
-        visit_reservations = @("1,3,山本春,$tomorrow,10:30,11:00,従来,子,1,booked,,",
-                               "2,5,未確五郎,$yesterday,10:30,11:00,従来,子,1,booked,,")
+        visit_reservations = @("$($tomorrow.Replace('-',''))1030aaM,3,山本春,$tomorrow,10:30,11:00,従来,子,1,booked,,",
+                               "$($yesterday.Replace('-',''))1030aaM,5,未確五郎,$yesterday,10:30,11:00,従来,子,1,booked,,")
     }
     foreach ($name in $fixtures.Keys) {
         $header = Get-Content -LiteralPath (Join-Path $root "sample_data/$name.csv") -TotalCount 1 -Encoding UTF8

@@ -6,41 +6,53 @@ from datetime import date, datetime
 import json
 from pathlib import Path
 import socket
+import re
 from tempfile import TemporaryDirectory
 
 SCHEMA = json.loads((Path(__file__).resolve().parents[1]/"schema/schema.json").read_text())
 VISITS = "visit_reservations"
 
 def partition(rows, before):
-    """Keep outstanding visits, last completed per resident and highest allocated ID."""
+    """Keep outstanding visits, the last completed per resident, and the history needed for each live reservation."""
     by_id = {}
+    sequences=set()
     latest = {}
     keep = set()
     for row in rows:
-        rid, person, day, state = int(row[0]), row[1], date.fromisoformat(row[3]), row[9]
-        if rid <= 0 or rid in by_id or state not in ("booked","completed","cancelled","no_show"):
+        rid, person, day, state = row[0], row[1], date.fromisoformat(row[3]), row[9]
+        if not re.fullmatch(r"[0-9]{12}[a-z]{2}[A-Z]",rid) or rid[:12]!=row[3].replace("-","")+row[4].replace(":","") or rid in by_id or state not in ("booked","completed","cancelled","no_show"):
             raise ValueError("予約ID重複または予約状態不正")
+        if rid[:14] in sequences: raise ValueError("同時刻の予約識別子重複")
+        sequences.add(rid[:14])
         by_id[rid] = row
         if state == "booked" or day >= before:
             keep.add(rid)
         if state == "completed" and day <= date.today():
-            latest[person] = max(latest.get(person,(date.min,0)),(day,rid))
-    if by_id:
-        keep.add(max(by_id))
+            latest[person] = max(latest.get(person,(date.min,"")),(day,rid))
     keep.update(rid for _,rid in latest.values())
-    # Keep the whole chain for any live reservation.
-    todo = list(keep)
-    while todo:
-        row = by_id[todo.pop()]
-        if row[10]:
-            parent = int(row[10])
-            if parent not in by_id or by_id[parent][1] != row[1] or parent >= int(row[0]):
+    # A reschedule can move to an earlier date, so lexical ID order cannot
+    # establish parent order. Validate the entire graph and detect cycles.
+    checked=set()
+    for rid in by_id:
+        seen=set()
+        node=rid
+        while node and node not in checked:
+            if node in seen: raise ValueError("変更元ID循環")
+            seen.add(node)
+            row=by_id[node]
+            parent=row[10]
+            if parent and (parent not in by_id or by_id[parent][1]!=row[1]):
                 raise ValueError("変更元ID不正")
-            if parent not in keep:
-                keep.add(parent)
-                todo.append(parent)
+            node=parent
+        checked.update(seen)
+    todo=list(keep)
+    while todo:
+        parent=by_id[todo.pop()][10]
+        if parent and parent not in keep:
+            keep.add(parent)
+            todo.append(parent)
     active, archive = [], {}
-    for rid,row in by_id.items():
+    for rid,row in sorted(by_id.items()):
         if rid in keep:
             active.append(row)
         else:
@@ -95,16 +107,16 @@ def _archive_locked(src, dst, before):
     filename = VISITS + ".csv"
     rows = read_csv(src / filename, header)
     active, batches = partition(rows, before)
-    ids = {int(row[0]) for row in rows}
+    ids = {row[0][:14] for row in rows}
     for path in src.glob("archive_[0-9][0-9][0-9][0-9].csv"):
         records = read_csv(path, header)
         for record in records:
-            rid = int(record[0])
+            rid = record[0][:14]
             if rid in ids:
                 raise ValueError("退避済み予約ID重複")
             ids.add(rid)
         year = path.stem[-4:]
-        batches[year] = records + batches.get(year, [])
+        batches[year] = sorted(records + batches.get(year, []), key=lambda row:row[0])
 
     with TemporaryDirectory(dir=dst.parent) as tmp:
         out = Path(tmp) / "db"
