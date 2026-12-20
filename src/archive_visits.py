@@ -1,9 +1,11 @@
 """Archive confirmed visits by year into a new DB directory. Close Office first."""
 import argparse
+from contextlib import contextmanager
 import csv
-from datetime import date
+from datetime import date, datetime
 import json
 from pathlib import Path
+import socket
 from tempfile import TemporaryDirectory
 
 SCHEMA = json.loads((Path(__file__).resolve().parents[1]/"schema/schema.json").read_text())
@@ -62,13 +64,32 @@ def read_csv(path, header):
     return rows
 
 
+@contextmanager
+def db_lock(src):
+    """Same lock directory as the Excel/Calc UIs, so no UI can save while the DB is copied."""
+    lock = src / ".visit-write-lock"
+    try:
+        lock.mkdir()
+    except FileExistsError:
+        raise RuntimeError("DB使用中です。全員が面会管理を閉じてから実行してください。") from None
+    try:
+        (lock / "owner.txt").write_text(f"{socket.gethostname()} / archive_visits.py / {datetime.now():%Y-%m-%d %H:%M:%S}", encoding="utf-8")
+        yield
+    finally:
+        (lock / "owner.txt").unlink(missing_ok=True)
+        lock.rmdir()
+
+
 def archive_visits(src, dst, before):
-    if (src / ".visit-write-lock").exists():
-        raise RuntimeError("DB使用中")
     if dst.exists():
         raise FileExistsError(dst)
     if before > date.today():
         raise ValueError("未来の基準日は指定できません")
+    with db_lock(src):
+        return _archive_locked(src, dst, before)
+
+
+def _archive_locked(src, dst, before):
 
     header = SCHEMA[VISITS]
     filename = VISITS + ".csv"

@@ -48,14 +48,17 @@ try {
     }
     Copy-Item -LiteralPath (Join-Path $root 'sample_data/visit_policy.csv') -Destination $db
     $tomorrow = [datetime]::Today.AddDays(1).ToString('yyyy-MM-dd')
+    $yesterday = [datetime]::Today.AddDays(-1).ToString('yyyy-MM-dd')
     $fixtures = @{
         resident_master = @('1,山田太郎,ヤマダ タロウ,yamada taro,従来,alive',
                             '2,山田花子,ヤマダ ハナコ,yamada hanako,ユニット,end_of_life',
                             '3,山本春,ヤマモト ハル,yamamoto haru,従来,alive',
-                            '4,山本夏,ヤマモト ナツ,yamamoto natsu,従来,alive')
+                            '4,山本夏,ヤマモト ナツ,yamamoto natsu,従来,alive',
+                            '5,未確五郎,ミカク ゴロウ,mikaku goro,従来,alive')
         visit_schedule = @('1,,,09:00,17:00,ALL,open,,','2,,,10:30,11:00,従来,slot,1,',
                            '3,,,11:00,11:30,従来,slot,1,',"4,$tomorrow,,13:00,13:30,従来,slot,1,")
-        visit_reservations = @("1,3,山本春,$tomorrow,10:30,11:00,従来,子,1,booked,,")
+        visit_reservations = @("1,3,山本春,$tomorrow,10:30,11:00,従来,子,1,booked,,",
+                               "2,5,未確五郎,$yesterday,10:30,11:00,従来,子,1,booked,,")
     }
     foreach ($name in $fixtures.Keys) {
         $header = Get-Content -LiteralPath (Join-Path $root "sample_data/$name.csv") -TotalCount 1 -Encoding UTF8
@@ -108,6 +111,24 @@ try {
     $guide.Range('B15').Value2 = [datetime]::Today.AddDays(2).ToOADate()
     Assert-Picker B16 2
     if ($guide.Range('B16').Value2 -or $guide.Shapes.Item('RegisterVisit').Visible) { throw 'Stale slot' }
+
+    # A visit left unconfirmed yesterday blocks new bookings until staff record it.
+    $guide.Range('B4').Value2 = 'ミカク'
+    if ($engine.Range('L6').Value2 -ne 5) { throw 'Unconfirmed resident not selected' }
+    if ($engine.Range('L7').Value2 -ne '過去未確定あり') { throw "Past unconfirmed not blocking: $($engine.Range('L7').Value2)" }
+    if ([string]$guide.Range('B7').Value2 -notlike '*実績が未確定*') { throw 'Past unconfirmed message missing' }
+    if ($guide.Shapes.Item('RegisterVisit').Visible) { throw 'Booking offered despite unconfirmed visit' }
+
+    # Affiliation drop-downs follow visit_policy.csv (affiliations).
+    $rules = @{ '入居者管理' = @('E8', '従来,ユニット'); '日時管理' = @('F8', 'ALL,従来,ユニット') }
+    foreach ($sheet in $rules.Keys) {
+        $rule = $book.Worksheets.Item($sheet).Range($rules[$sheet][0]).Validation
+        if ($rule.Formula1 -ne $rules[$sheet][1]) { throw "$sheet affiliation list: $($rule.Formula1)" }
+    }
+
+    # Loading writes the value-only backup and its time.
+    if ([string]$guide.Range('C2').Value2 -notlike '最終出力*') { throw "Backup status: $($guide.Range('C2').Value2)" }
+    if (!(Test-Path -LiteralPath (Join-Path $temp 'backup/面会予定_最新.xlsx'))) { throw 'Backup workbook missing' }
     Write-Host 'Excel reception tests passed.'
 } finally {
     if ($null -ne $excel) { $excel.EnableEvents = $false }

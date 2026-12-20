@@ -108,8 +108,11 @@ def raw_rows(i):
     return [tuple(r) for r in range_db(i).getDataArray() if any(v!="" for v in r)]
 
 def read_rows(i):
-    with db_path(i).open(encoding="utf-8-sig",newline="") as f:
-        rows=list(csv.reader(f))
+    try:
+        with db_path(i).open(encoding="utf-8-sig",newline="") as f:
+            rows=list(csv.reader(f))
+    except UnicodeDecodeError as exc:
+        raise ValueError(NAMES[i]+".csv がUTF-8で保存されていないため読み込めません。Excelで直接開いて保存した可能性があります。db/backup の世代から戻すか、「CSV UTF-8」形式で保存し直してください。") from exc
     if not rows or tuple(rows[0])!=HEADERS[i]: raise ValueError("CSVヘッダー不一致: "+NAMES[i])
     if len(rows)-1>LIMITS[i]: raise ValueError("行数上限超過")
     if any(len(r)!=len(HEADERS[i]) for r in rows[1:]): raise ValueError("CSV列数不一致")
