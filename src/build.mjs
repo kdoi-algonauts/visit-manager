@@ -413,7 +413,10 @@ for(let i=0;i<200;i++){
  }
  f(ui,'AI'+t,'=IF(A'+t+'="","",'+totalRemaining('B'+t,'C'+t)+')');
  const U='$AG'+t,M='$AH'+t,T='$AI'+t;
- f(ui,'AJ'+t,'=IF(A'+t+'="","", "ユニット:"&IF('+U+'<0,"—",'+sharedLabel(U,'MAX(0,'+M+')',T)+')&"  従来:"&IF('+M+'<0,"—",'+sharedLabel(M,'MAX(0,'+U+')',T)+'))');
+ const standardLabels='"ユニット:"&IF('+U+'<0,"—",'+sharedLabel(U,'MAX(0,'+M+')',T)+')&"  従来:"&IF('+M+'<0,"—",'+sharedLabel(M,'MAX(0,'+U+')',T)+')';
+ // For configured affiliations, show the same remaining capacity used by booking.
+ const selectedLabel='$F$6&":"&IF(OR(E'+t+'="可能",E'+t+'="満枠"),'+selectedRemaining('B'+t,'C'+t)+',"—")';
+ f(ui,'AJ'+t,'=IF(A'+t+'="","",IF(OR($F$6="ユニット",$F$6="従来"),'+standardLabels+','+selectedLabel+'))');
  const r=29+Math.floor(i/3),c=col((i%3)*2),d=col((i%3)*2+1);
  panel(c+r+':'+d+r,'',{fill:light,border:true,align:'center',size:10});
  f(guide,'Y'+t,show('E'+t));

@@ -2,7 +2,8 @@
 setlocal DisableDelayedExpansion
 chcp 65001 >nul
 rem Usage: setup.cmd             asks a few numbered questions (latest version by default)
-rem        setup.cmd v0.24.0     uses that version (still shows the final confirmation)
+rem        setup.cmd v0.26.2     uses that version (still shows the final confirmation)
+rem        setup.cmd v0.26       newest release in that series
 rem        setup.cmd main        development version, for trial folders only
 set "VISIT_DEST=%~dp0"
 set "VISIT_SETUP=%~f0"
@@ -87,25 +88,36 @@ try {
 
     # Released versions are the tags vX.Y.Z on GitHub, newest first.
     $releases = @()
+    $catalogAvailable = $false
     try {
         $releases = @(Invoke-RestMethod -UseBasicParsing -Uri "https://api.github.com/repos/$repo/tags?per_page=100" -TimeoutSec 60 |
             ForEach-Object { $_ } | Where-Object { $_.name -match '^v\d+\.\d+\.\d+$' } |
             Sort-Object { VersionOf $_.name } -Descending | ForEach-Object { $_.name })
+        # An empty tag list is different from a network error. Never silently install main.
+        $catalogAvailable = $true
     } catch {
         Write-Host "  GitHub から版の一覧を取得できませんでした（$($_.Exception.Message)）。" -ForegroundColor Yellow
     }
 
     # 1. Which version (the latest unless the person says otherwise).
     $choice = $requested
+    if ($choice -match '^v?([0-9]+\.[0-9]+)$') {
+        $series = 'v' + $Matches[1] + '.'
+        $latest = $releases | Where-Object { $_.StartsWith($series) } | Select-Object -First 1
+        if (!$latest) { throw "$choice 系の公開版を確認できません。v0.26.2 のように末尾まで指定してください。" }
+        $choice = $latest
+    }
     if ($choice -match '^\d+\.\d+\.\d+$') { $choice = 'v' + $choice }
     if (-not $choice) {
         Write-Host ''
-        if ($releases.Count -eq 0) {
+        if ($catalogAvailable -and !$releases.Count) {
+            Stop-Setup 'GitHub に公開版のタグがありません。管理者にリリースを依頼してください。'
+        } elseif (!$catalogAvailable) {
             while (-not $choice) {
-                $answer = Read-Answer '使う版を入力してください（例 v0.24.0。わからない場合は Enter で中止）'
+                $answer = Read-Answer '使う版を入力してください（例 v0.26.2。わからない場合は Enter で中止）'
                 if (-not $answer) { Stop-Setup '版が決まらなかったため中止しました。' }
                 if ($answer -match '^\d+\.\d+\.\d+$') { $answer = 'v' + $answer }
-                if ($answer -match '^v\d+\.\d+\.\d+$') { $choice = $answer } else { Write-Host '  v0.24.0 のように入力してください。' -ForegroundColor Yellow }
+                if ($answer -match '^v\d+\.\d+\.\d+$') { $choice = $answer } else { Write-Host '  v0.26.2 のように入力してください。' -ForegroundColor Yellow }
             }
         } elseif (Ask-YesNo ("最新版 {0} にします。よろしいですか？" -f $releases[0]) $true) {
             $choice = $releases[0]
@@ -121,8 +133,9 @@ try {
             $choice = $listed[$n - 1]
         }
     }
-    if ($choice -cne 'main' -and $choice -notmatch '^v\d+\.\d+\.\d+$') { throw "版は v0.24.0 のように指定してください: $choice" }
-    if ($choice -ne 'main' -and $releases.Count -gt 0 -and $releases -notcontains $choice) { throw "$choice は GitHub にありません。" }
+    if ($choice -cne 'main' -and $choice -notmatch '^v\d+\.\d+\.\d+$') { throw "版は v0.26.2 のように指定してください: $choice" }
+    # A requested exact tag may be outside the first page. The ZIP and VERSION are checked below.
+    if ($choice -match '^V[0-9]' ) { $choice = $choice.ToLowerInvariant() }
     if ($choice -eq 'main') {
         Write-Host '開発中の版（main）は確認前の変更を含みます。お試し用のフォルダーだけで使ってください。' -ForegroundColor Yellow
         if (-not (Ask-YesNo 'main を使いますか？' $false)) { Stop-Setup '' }
@@ -157,7 +170,12 @@ try {
     Write-Host "GitHub から $choice を取得しています..."
     [void][IO.Directory]::CreateDirectory($tmp)
     $zip = Join-Path $tmp 'visit-manager.zip'
-    Invoke-WebRequest -UseBasicParsing -Uri "https://codeload.github.com/$repo/zip/$ref" -OutFile $zip -TimeoutSec 120
+    try {
+        Invoke-WebRequest -UseBasicParsing -Uri "https://codeload.github.com/$repo/zip/$ref" -OutFile $zip -TimeoutSec 120
+    } catch {
+        if ($_.Exception.Response.StatusCode -eq 404) { throw "GitHub に $choice の配布ファイルがありません。版を確認してください。" }
+        throw
+    }
     Expand-Archive -LiteralPath $zip -DestinationPath $tmp
     $root = @(Get-ChildItem -LiteralPath $tmp -Directory)
     if ($root.Count -ne 1) { throw '取得したファイルの形式が想定と違います。' }

@@ -53,7 +53,11 @@ class SetupTests(unittest.TestCase):
         return {p.name: p.read_bytes() for p in self.db.glob('*.csv')}
 
     def rows(self, folder):
-        return {p.name: list(csv.reader(p.open(encoding='utf-8-sig', newline=''))) for p in folder.glob('*.csv')}
+        rows = {}
+        for p in folder.glob('*.csv'):
+            with p.open(encoding='utf-8-sig', newline='') as stream:
+                rows[p.name] = list(csv.reader(stream))
+        return rows
 
     def test_sample_and_upgrade(self):
         self.install(6)
@@ -74,6 +78,24 @@ class SetupTests(unittest.TestCase):
         self.assertEqual(self.files(), saved)
         backup, = self.dest.glob('*_*.xlsm')
         self.assertEqual(backup.read_bytes(), b'previous')
+
+    def test_optional_policy_settings_and_missing_required_key(self):
+        self.install(7)
+        policy = self.db / 'visit_policy.csv'
+        lines = policy.read_bytes().splitlines(keepends=True)
+        policy.write_bytes(b''.join(lines[:8]))
+        saved = self.files()
+        self.install(2)
+        self.assertEqual(self.files(), saved)
+        policy.write_bytes(b''.join(lines[:7]))
+        self.install(2, False)
+
+    def test_opened_during_build(self):
+        self.install(7)
+        self.book.write_bytes(b'previous')
+        self.builder.write_text("Set-Content -LiteralPath (Join-Path $Destination '利用状況.txt') -Value 'PC-A'", encoding='utf-8-sig')
+        self.install(2, False)
+        self.assertEqual(self.book.read_bytes(), b'previous')
 
     def test_empty_and_failed_upgrade(self):
         self.install(7)
