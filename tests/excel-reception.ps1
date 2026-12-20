@@ -23,6 +23,16 @@ function Assert-Layout {
         if ($shape.Name -match '^choice_(slot|relation|visitors)_([0-9]+)$') {
             $first = @{ slot=29; relation=99; visitors=105 }[$Matches[1]]
             $expected = $first + [math]::Floor([int]$Matches[2] / 3)
+            $col = 1 + 2 * ([int]$Matches[2] % 3)
+            $area = $guide.Range($guide.Cells.Item([int]$expected,$col), $guide.Cells.Item([int]$expected,($col + 1)))
+            $leftGap = $shape.Left - $area.Left
+            $topGap = $shape.Top - $area.Top
+            $rightGap = $area.Width - $shape.Width - $leftGap
+            $bottomGap = $area.Height - $shape.Height - $topGap
+            if ($shape.Placement -ne 2) { throw "Unanchored choice: $($shape.Name)" }
+            foreach ($gap in $leftGap,$topGap,$rightGap,$bottomGap) {
+                if ([math]::Abs($gap - 0.75) -gt 0.75) { throw "Misaligned $($shape.Name): gap $gap" }
+            }
             if ($shape.TopLeftCell.Row -ne $expected) { throw "Button on wrong row: $($shape.Name)" }
         }
         $row = $shape.TopLeftCell

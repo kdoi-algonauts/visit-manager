@@ -1491,7 +1491,7 @@ Private Sub RenderReceptionChoices(ByVal sh As Worksheet)
     sh.Rows("96:97").Hidden = True
     sh.Rows("103:103").Hidden = True
     sh.Rows("111:228").Hidden = True
-    ' Free-floating buttons must be positioned after ALL preceding rows are folded.
+    ' Align choices only after all preceding rows have been folded.
     Erase marked
     For Each choiceGroup In groups
         kind = choiceGroup(0): firstRow = choiceGroup(1): physical = choiceGroup(2): count = choiceGroup(3)
@@ -1638,18 +1638,29 @@ Rollback:
 End Sub
 
 Private Sub PositionButton(ByVal name As String, ByVal addr As String, ByVal shown As Boolean)
-    Dim btn As Shape, rng As Range
+    Dim btn As Shape, rng As Range, inset As Double, placementMode As Long
     Set btn = W(8).Shapes(name)
     If Not shown And btn.Visible = msoFalse Then Exit Sub
     Set rng = W(8).Range(addr)
-    If btn.Placement <> xlFreeFloating Then btn.Placement = xlFreeFloating
-    If CBool(btn.Visible) <> shown Then btn.Visible = IIf(shown, msoTrue, msoFalse)
-    If shown Then
-        If Abs(btn.Left - (rng.Left + 2)) > 0.25 Then btn.Left = rng.Left + 2
-        If Abs(btn.Top - (rng.Top + 2)) > 0.25 Then btn.Top = rng.Top + 2
-        If Abs(btn.Width - (rng.Width - 4)) > 0.25 Then btn.Width = rng.Width - 4
-        If Abs(btn.Height - (rng.Height - 4)) > 0.25 Then btn.Height = rng.Height - 4
+    If Not shown Then
+        btn.Visible = msoFalse
+        btn.Placement = xlFreeFloating
+        Exit Sub
     End If
+    If Left$(name, 7) = "choice_" Then
+        ' Follow the cell without shrinking when Excel hides a row.
+        placementMode = xlMove
+        inset = 0.75
+    Else
+        placementMode = xlFreeFloating
+        inset = 2
+    End If
+    If btn.Placement <> placementMode Then btn.Placement = placementMode
+    If Abs(btn.Width - (rng.Width - 2 * inset)) > 0.25 Then btn.Width = rng.Width - 2 * inset
+    If Abs(btn.Height - (rng.Height - 2 * inset)) > 0.25 Then btn.Height = rng.Height - 2 * inset
+    If Abs(btn.Left - (rng.Left + inset)) > 0.25 Then btn.Left = rng.Left + inset
+    If Abs(btn.Top - (rng.Top + inset)) > 0.25 Then btn.Top = rng.Top + inset
+    If btn.Visible <> msoTrue Then btn.Visible = msoTrue
 End Sub
 
 Public Sub HomeChanged(ByVal target As Range)
