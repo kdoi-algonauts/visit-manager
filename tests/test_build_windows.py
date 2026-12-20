@@ -121,6 +121,7 @@ class ReceptionExcelTests(unittest.TestCase):
         startup = ps.split("Private Sub Workbook_Open()",1)[1].split("End Sub",1)[0]
         self.assertIn("ShowGuide", startup)
         self.assertNotIn("ShowToday", startup)
+        self.assertIn("$guide.Range('A29:F95').RowHeight = 46", ps)
         self.assertLess(ps.index(".RowHeight = 32"), ps.index("function Add-Button"))
 
     def test_picker_sources_match_template(self):
