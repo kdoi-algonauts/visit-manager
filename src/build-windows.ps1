@@ -114,6 +114,8 @@ try {
     $stage = '受付レイアウト'
     # Finalize geometry before adding any controls (including the toolbar).
     $guide.Range('A1:F228').RowHeight = 32
+    # Two lines for the time interval and remaining capacity, including button borders.
+    $guide.Range('A29:F95').RowHeight = 46
     $guide.Range('A:A').ColumnWidth = 26
     $guide.Range('B:F').ColumnWidth = 19
     $guide.Range('A1:F228').VerticalAlignment = -4108

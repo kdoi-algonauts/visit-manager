@@ -26,6 +26,14 @@ function Assert-Layout {
             if ($shape.TopLeftCell.Row -ne $expected) { throw "Button on wrong row: $($shape.Name)" }
         }
         $row = $shape.TopLeftCell
+        if ($shape.Name -like 'choice_slot_*') {
+            $actual = $shape.TextFrame.Characters().Text.Replace("`r", "").TrimStart([char[]]'✓ ')
+            $expectedLabel = ([string]$row.Value2).Replace("`r", "").TrimStart([char[]]'✓ ')
+            if ($shape.Height -lt 41 -or $actual -ne $expectedLabel -or
+                $actual -notmatch "`nユニット:[^ ]+  従来:[^ ]+$") {
+                throw "Incomplete slot button $($shape.Name) [$actual], expected [$expectedLabel]"
+            }
+        }
         if ($row.EntireRow.Hidden -or $shape.Top -lt $row.Top -or
             $shape.Top + $shape.Height -gt $row.Top + $row.Height + 0.5 -or
             $shape.Height -lt $height - 6) { throw "Button outside its row: $($shape.Name)" }
@@ -33,7 +41,8 @@ function Assert-Layout {
     foreach ($addr in 'B9','B15','B16','A29','A30','A31','E29','E30','E31') {
         $cell = $guide.Range($addr)
         if ($cell.EntireRow.Hidden) { continue }
-        if ($cell.Text -match '^#+$' -or [math]::Abs($cell.Height - $height) -gt 1) {
+        $expectedHeight = if ($cell.Row -ge 29) { 46 } else { $height }
+        if ($cell.Text -match '^#+$' -or [math]::Abs($cell.Height - $expectedHeight) -gt 1) {
             throw "Clipped cell or uneven row: $addr"
         }
     }
@@ -52,6 +61,7 @@ function Invoke-Choice($key) {
     if (!$excel.EnableEvents -or !$excel.ScreenUpdating -or $excel.Calculation -ne $mode) { throw "Excel state changed after $key" }
     if ($renders -ne 0) { throw "$key rebuilt the reception sheet" }
     if (!$guide.Shapes.Item($key).TextFrame.Characters().Text.StartsWith('✓ ')) { throw "Missing selection mark: $key" }
+    if ($key -like "choice_slot_*") { Assert-Layout }
 }
 function Invoke-Button($key) {
     Assert-Layout
