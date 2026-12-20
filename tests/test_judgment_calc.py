@@ -1,0 +1,169 @@
+"""Booking decisions calculated by LibreOffice Calc from the shared formulas.
+
+Developer-only and slow (builds the Calc workbook, about a minute). Skipped
+unless VISIT_CALC_TESTS=1 and LibreOffice + UNO Python are available:
+
+    VISIT_CALC_TESTS=1 /usr/bin/python3 -m unittest tests.test_judgment_calc
+
+Each case loads fixed CSV rows (dates relative to today) into the DB sheets
+without macros, picks a resident on the reception sheet and reads the
+decision cells (氏名検索 L7 / B11). Excel uses the same formulas.json.
+"""
+import os, shutil, subprocess, sys, tempfile, time, unittest
+from datetime import date, timedelta
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
+ENABLED = os.environ.get("VISIT_CALC_TESTS") == "1"
+try:
+    import uno  # noqa: F401
+except ImportError:
+    ENABLED = False
+
+TODAY = date.today()
+def day(n): return (TODAY + timedelta(days=n)).isoformat()
+
+RESIDENTS = [
+    ("1", "通常太郎", "ツウジョウ タロウ", "tsujo taro", "従来", "alive"),
+    ("2", "看取花子", "ミトリ ハナコ", "mitori hanako", "従来", "end_of_life"),
+    ("3", "入院次郎", "ニュウイン ジロウ", "nyuin jiro", "従来", "hospitalized"),
+    ("4", "間隔三郎", "カンカク サブロウ", "kankaku saburo", "従来", "alive"),
+    ("5", "未確四郎", "ミカク シロウ", "mikaku shiro", "従来", "alive"),
+    ("6", "予約五郎", "ヨヤク ゴロウ", "yoyaku goro", "従来", "alive"),
+    ("7", "満枠六郎", "マンワク ロクロウ", "manwaku rokuro", "従来", "alive"),
+    ("8", "埋枠七郎", "ウメワク シチロウ", "umewaku shichiro", "従来", "alive"),
+]
+SCHEDULE = [
+    ("1", "", "", "09:00", "17:00", "ALL", "open", "", ""),
+    ("2", "", "", "10:30", "11:00", "従来", "slot", "1", ""),
+    ("3", "", "", "11:00", "11:30", "従来", "slot", "1", ""),
+]
+POLICY = [
+    ("min_gap_days", "3", ""), ("gap_mode", "clear_days", ""), ("max_future_bookings", "1", ""),
+    ("booking_horizon_days", "90", ""), ("booking_end_date", "", ""),
+    ("relationship_options", "子|孫|その他", ""), ("max_visitors", "3", ""),
+]
+VISITS = [
+    # 間隔三郎: completed yesterday -> clear_days 3 (three clear days) -> earliest is +3.
+    ("1", "4", "間隔三郎", day(-1), "10:30", "11:00", "従来", "子", "1", "completed", "", ""),
+    # 未確四郎: booked yesterday, never confirmed.
+    ("2", "5", "未確四郎", day(-1), "10:30", "11:00", "従来", "子", "1", "booked", "", ""),
+    # 看取花子: also an unconfirmed past visit; end-of-life is exempt.
+    ("3", "2", "看取花子", day(-2), "11:00", "11:30", "従来", "子", "1", "booked", "", ""),
+    # 予約五郎: already holds the one allowed future booking.
+    ("4", "6", "予約五郎", day(20), "10:30", "11:00", "従来", "子", "1", "booked", "", ""),
+    # Fills the +10 10:30 slot for 満枠六郎.
+    ("5", "8", "埋枠七郎", day(10), "10:30", "11:00", "従来", "子", "1", "booked", "", ""),
+]
+
+
+@unittest.skipUnless(ENABLED, "set VISIT_CALC_TESTS=1 with LibreOffice + UNO Python")
+class JudgmentTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        import uno
+        import build_libreoffice as builder
+        import lo_adapter as a
+        cls.a = a
+        cls.tmp = tempfile.TemporaryDirectory()
+        out = Path(cls.tmp.name) / "visit.ods"
+        builder.main(out)
+        name = "judge" + str(os.getpid())
+        cls.proc = subprocess.Popen(["libreoffice", "--headless", "--norestore", "--nodefault", "--nofirststartwizard",
+                                     f"-env:UserInstallation={(Path(cls.tmp.name)/'profile').as_uri()}",
+                                     f"--accept=pipe,name={name};urp;StarOffice.ComponentContext"],
+                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        local = uno.getComponentContext()
+        resolver = local.ServiceManager.createInstanceWithContext("com.sun.star.bridge.UnoUrlResolver", local)
+        for _ in range(60):
+            try:
+                ctx = resolver.resolve(f"uno:pipe,name={name};urp;StarOffice.ComponentContext"); break
+            except Exception:
+                time.sleep(.25)
+        else:
+            raise RuntimeError("LibreOffice UNO connection failed")
+        cls.desktop = ctx.ServiceManager.createInstanceWithContext("com.sun.star.frame.Desktop", ctx)
+        cls.doc = cls.desktop.loadComponentFromURL(uno.systemPathToFileUrl(str(out)), "_blank", 0,
+                                                   (builder.prop("Hidden", True), builder.prop("MacroExecutionMode", 0)))
+        for i in range(len(cls.doc.Sheets)):
+            s = cls.doc.Sheets.getByIndex(i)
+            if s.isProtected(): s.unprotect("")
+        for i, rows in enumerate((RESIDENTS, SCHEDULE, POLICY, VISITS)):
+            decoded = [tuple(a.decode(3, 3, v) if i == 2 and r[0] == "booking_end_date" and j == 1 and v
+                             else a.decode(i, j, v) for j, v in enumerate(r)) for r in rows]
+            width = len(a.HEADERS[i])
+            sheet = cls.doc.Sheets.getByName(a.SHEET_NAMES[i + 1])
+            sheet.getCellRangeByPosition(0, 7, width - 1, 6 + a.LIMITS[i]).setDataArray(
+                tuple(decoded) + tuple(("",) * width for _ in range(a.LIMITS[i] - len(decoded))))
+        cls.cell(0, "B3").String = "READY"
+        cls.doc.calculateAll()
+
+    @classmethod
+    def tearDownClass(cls):
+        try:
+            cls.doc.close(True)
+            cls.desktop.terminate()
+        except Exception:
+            pass
+        cls.proc.terminate()
+        try: cls.proc.wait(5)
+        except subprocess.TimeoutExpired: cls.proc.kill()
+        cls.tmp.cleanup()
+
+    @classmethod
+    def cell(cls, n, address):
+        return cls.doc.Sheets.getByName(cls.a.SHEET_NAMES[n]).getCellRangeByName(address)
+
+    def choose(self, resident_id):
+        r = next(r for r in RESIDENTS if r[0] == resident_id)
+        label = f"{r[1]} / {r[4]} / {self.a.RESIDENT[r[5]]}"
+        for a in ("B15", "B16", "B17", "B18", "B20", "B21"): self.cell(7, a).String = ""
+        self.cell(7, "B4").String = label
+        self.cell(0, "O4").String = label
+        self.doc.calculateAll()
+        self.assertEqual(int(self.cell(0, "L6").Value), int(resident_id))
+
+    def decide(self, resident_id, offset, slot="10:30～11:00"):
+        self.choose(resident_id)
+        self.cell(7, "B15").Value = self.a.date_serial(TODAY + timedelta(days=offset))
+        self.cell(7, "B16").String = slot
+        self.doc.calculateAll()
+        return self.cell(0, "B11").String
+
+    def test_available(self):
+        self.assertEqual(self.decide("1", 3), "可能")
+
+    def test_hospitalized(self):
+        self.choose("3")
+        self.assertEqual(self.cell(0, "L7").String, "対象者状態で不可")
+
+    def test_gap_after_completed_visit(self):
+        self.assertEqual(self.decide("4", 2), "面会間隔不足")
+        self.assertEqual(self.decide("4", 3), "可能")
+
+    def test_past_unconfirmed_blocks_booking(self):
+        self.choose("5")
+        self.assertEqual(self.cell(0, "L7").String, "過去未確定あり")
+        self.assertEqual(self.decide("5", 5), "過去未確定あり")
+
+    def test_end_of_life_exempt_from_unconfirmed(self):
+        self.choose("2")
+        self.assertEqual(self.cell(0, "L7").String, "随時可（看取り）")
+        self.cell(7, "B15").Value = self.a.date_serial(TODAY + timedelta(days=1))
+        self.cell(7, "B17").Value = 14 / 24
+        self.cell(7, "B18").Value = 14.5 / 24
+        self.doc.calculateAll()
+        self.assertEqual(self.cell(0, "B11").String, "可能（看取り）")
+
+    def test_future_booking_limit(self):
+        self.choose("6")
+        self.assertEqual(self.cell(0, "L7").String, "未来予約あり")
+
+    def test_full_slot(self):
+        self.assertEqual(self.decide("7", 10), "満枠")
+        self.assertEqual(self.decide("7", 10, "11:00～11:30"), "可能")
+
+
+if __name__ == "__main__":
+    unittest.main()
