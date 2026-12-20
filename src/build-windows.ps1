@@ -102,7 +102,7 @@ try {
         @('C3','日時管理','ShowSchedule'), @('D3','制約設定','ShowPolicy'),
         @('E3','予約一覧','ShowVisits'), @('F3','DB再読込','ReloadAll'),
         @('E6:F6','対象者の予定','ShowCalendar'),
-        @('B23:F23','予約を確定','RegisterVisit'), @('D11:F11','予約をキャンセル','CancelVisit'))) {
+        @('A110:D110','予約を確定','RegisterVisit'), @('D11:F11','予約をキャンセル','CancelVisit'))) {
         Add-Button $guide $entry[0] $entry[1] $entry[2]
     }
     foreach($item in @(@('slot',29,24),@('relation',99,12),@('visitors',105,12))) {

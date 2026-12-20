@@ -126,7 +126,7 @@ def configure(d):
     button(4,"D4","戻る","home")
     button(5,"F1","今月","calendar_month");button(5,"C1","前月","calendar_previous");button(5,"D1","今日に戻る","calendar_today");button(5,"E1","翌月","calendar_next");button(5,"G3","氏名検索へ","home");button(5,"G4","全件一覧","month_view");button(6,"H3","カレンダーへ","calendar_view")
     for i in range(1,7):button(i,"A1:B1","受付へ","guide")
-    for a,l,f in [("A3","全員の月間予定","calendar_all"),("B3","入居者管理","people"),("C3","日時管理","schedule"),("D3","制約設定","policy"),("E3","予約一覧","reservations"),("F3","DB再読込","load_all"),("E6:F6","対象者の予定","calendar_view"),("B23:F23","予約を確定","register_visit"),("D11:F11","予約をキャンセル","cancel_visit")]:button(7,a,l,f)
+    for a,l,f in [("A3","全員の月間予定","calendar_all"),("B3","入居者管理","people"),("C3","日時管理","schedule"),("D3","制約設定","policy"),("E3","予約一覧","reservations"),("F3","DB再読込","load_all"),("E6:F6","対象者の予定","calendar_view"),("A110:D110","予約を確定","register_visit"),("D11:F11","予約をキャンセル","cancel_visit")]:button(7,a,l,f)
     sh[1].Columns.getByIndex(7).IsVisible=False
     for col in range(6,23):sh[7].Columns.getByIndex(col).IsVisible=False
     for col in range(12,21):sh[4].Columns.getByIndex(col).IsVisible=False

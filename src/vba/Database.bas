@@ -1047,6 +1047,13 @@ Private Sub ResetNameInput()
     W(1).Range("O4").Value2 = W(8).Range("B4").Value2
     ClearNext
     Application.Calculate
+    If W(1).Range("L6").Value2 <> "" And W(8).Range("V4").Value2 = 0 Then
+        If W(8).Range("M17").Value2 <> "" Then
+            W(8).Range("B4").Value2 = W(8).Range("M17").Value2
+            W(1).Range("O4").Value2 = W(8).Range("B4").Value2
+            Application.Calculate
+        End If
+    End If
     If W(1).Range("L6").Value2 = "" Or W(1).Range("L7").Value2 <> "" Then
         If W(8).Range("V8").Value2 = 1 Then W(8).Range(VisitDateCell).Value2 = W(1).Range("O40").Value2
         RefreshUI
@@ -1107,10 +1114,10 @@ Private Sub RefreshUI()
     End If
     sh.Rows("12:12").Hidden = (sh.Range("V5").Value2 <> 1)
     sh.Rows("13:15").Hidden = (sh.Range("V7").Value2 <> 1)
-    sh.Rows("16:16").Hidden = (sh.Range("V11").Value2 <> 1)
+    sh.Rows("16:16").Hidden = True
     sh.Rows("17:18").Hidden = (sh.Range("V8").Value2 <> 1)
-    sh.Rows("19:19").Hidden = (sh.Range("V7").Value2 <> 1)
-    sh.Rows("20:22").Hidden = (sh.Range("V9").Value2 <> 1)
+    sh.Rows("19:19").Hidden = True
+    sh.Rows("20:22").Hidden = True
     Dim ready As Boolean
     ready = sh.Range("V10").Value2 = 1
     sh.Rows("23:23").Hidden = True
@@ -1118,12 +1125,13 @@ Private Sub RefreshUI()
     Dim countNames As Long, idx As Long, actions As Variant, areas As Variant
     If sh.Range("V5").Value2 <> 1 And sh.Range("B4").Value2 <> "" Then countNames = Val(W(1).Range("D4").Value2)
     If countNames < 2 Then countNames = 0
+    sh.Rows(5).Hidden = (sh.Range("V5").Value2 = 1 Or (countNames >= 2 And countNames <= 4))
     sh.Rows(24).Hidden = (countNames = 0)
     sh.Rows(25).Hidden = (countNames < 3)
-    sh.Rows("27:228").Hidden = (sh.Range("V11").Value2 <> 1)
+    sh.Rows("27:28").Hidden = (sh.Range("V11").Value2 <> 1)
     RenderReceptionChoices sh
-    sh.Rows(109).Hidden = (sh.Range("V9").Value2 <> 1)
-    sh.Rows(110).Hidden = Not (editing Or ready)
+    sh.Rows(109).Hidden = True
+    sh.Rows(110).Hidden = Not (editing Or sh.Range("V7").Value2 = 1)
     actions = Array("ChooseFirst", "ChooseSecond", "ChooseThird", "ChooseFourth")
     areas = Array("A24:C24", "D24:F24", "A25:C25", "D25:F25")
     For idx = 0 To 3
@@ -1135,11 +1143,12 @@ Private Sub RefreshUI()
     phase = "予約ボタン"
     PositionButton "ShowCalendar", "E6:F6", sh.Range("V5").Value2 = 1
     PositionButton "CancelVisit", "D11:F11", sh.Range("V6").Value2 = 1 And Not editing
-    PositionButton "StartChange", IIf(editing, "D110:F110", "B11:C11"), editing Or (sh.Range("V6").Value2 = 1 And Val(W(1).Range("B7").Value2) > 0)
+    PositionButton "StartChange", IIf(editing, "E110:F110", "B11:C11"), editing Or (sh.Range("V6").Value2 = 1 And Val(W(1).Range("B7").Value2) > 0)
     sh.Buttons("StartChange").Caption = IIf(editing, "変更をやめる", "予約を変更")
-    PositionButton "RegisterVisit", IIf(editing, "B110:C110", "B110:F110"), editing Or ready
+    PositionButton "RegisterVisit", "A110:D110", ready
     With sh.Buttons("RegisterVisit")
-        .Font.Color = IIf(ready, RGB(0, 0, 0), RGB(145, 145, 145))
+        .Font.Bold = True
+        .Font.Color = RGB(21, 87, 160)
     End With
     sh.Range("V12").Value2 = sh.Range("B15").Value2
     sh.Protect UserInterfaceOnly:=True
@@ -1186,9 +1195,12 @@ Private Sub RenderReceptionChoices(ByVal sh As Worksheet)
         Else
             firstRow = IIf(kind = "relation", 99, 105): physical = 12: n = 4
             limit = ButtonLimit("max_choice_buttons", 8)
-            active = sh.Range("V9").Value2 = 1
+            active = sh.Range("V7").Value2 = 1
         End If
         If loaded Then count = ChoiceCount(CStr(kind))
+        Dim fallbackRow As Long
+        fallbackRow = IIf(kind = "slot", 16, IIf(kind = "relation", 20, 21))
+        sh.Rows(fallbackRow).Hidden = Not (active And count > limit)
         If kind <> "slot" Then
             active = active And count <= limit
             sh.Rows(firstRow - 1).Hidden = Not active
@@ -1205,6 +1217,8 @@ Private Sub RenderReceptionChoices(ByVal sh As Worksheet)
             If shown Then
                 sh.Buttons(key).Caption = CStr(sh.Range(addr).Cells(1, 1).Value2)
                 sh.Buttons(key).Font.Size = 10
+                sh.Buttons(key).Font.Bold = (Left$(sh.Buttons(key).Caption, 2) = ChrW(&H2713) & " ")
+                sh.Buttons(key).Font.Color = IIf(sh.Buttons(key).Font.Bold, RGB(21, 87, 160), RGB(34, 34, 34))
             End If
         Next
     Next
@@ -1229,7 +1243,7 @@ Public Sub ChooseReception()
         If sh.Range("V11").Value2 <> 1 Or W(1).Cells(40 + i, 5).Value2 <> "可能" Then Exit Sub
         autoBusy = True
         sh.Range(SlotCell).Value2 = sh.Cells(40 + i, 23).Value2
-    ElseIf sh.Range("V9").Value2 = 1 Then
+    ElseIf sh.Range("V7").Value2 = 1 Then
         autoBusy = True
         If kind = "relation" Then sh.Range(RelationCell).Value2 = sh.Cells(40 + i, 20).Value2
         If kind = "visitors" Then sh.Range(VisitorsCell).Value2 = sh.Cells(40 + i, 21).Value2
