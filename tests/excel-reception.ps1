@@ -38,6 +38,16 @@ function Assert-Layout {
         }
     }
 }
+function Invoke-Choice($key) {
+    $shape = $guide.Shapes.Item($key)
+    if (!$shape.Visible -or $shape.OnAction -notlike '*ChooseReception') { throw "Choice unavailable: $key" }
+    $watch = [Diagnostics.Stopwatch]::StartNew()
+    $renders = $excel.Run("'$($book.Name)'!TestChoice",$key)
+    Write-Host "$key $($watch.ElapsedMilliseconds) ms"
+    if (!$excel.EnableEvents -or !$excel.ScreenUpdating -or $excel.Calculation -ne $mode) { throw "Excel state changed after $key" }
+    if ($renders -ne 0) { throw "$key rebuilt the reception sheet" }
+    if (!$guide.Shapes.Item($key).TextFrame.Characters().Text.StartsWith('✓ ')) { throw "Missing selection mark: $key" }
+}
 function Invoke-Button($key) {
     Assert-Layout
     $shape = $guide.Shapes.Item($key)
@@ -79,7 +89,32 @@ try {
     $modulePath = Join-Path $temp 'src/vba/Database.bas'
     $source = [IO.File]::ReadAllText($modulePath)
     $source = $source.Replace('MsgBox "DBを読み込めませんでした: " & why, vbCritical', 'W(1).Range("B3").Value2 = "ERROR " & why')
+    $source = $source.Replace('Private autoBusy As Boolean', "Private autoBusy As Boolean`r`nPrivate testRenders As Long`r`nPrivate testRead As Double, testDraw As Double, testStart As Double, testPaint As Double")
+    $source = $source.Replace('    phase = "再計算"', '    testRenders = testRenders + 1: phase = "再計算"')
+    # Measure the disposable copy only. The application never writes profiling logs.
+    $source = $source.Replace('        ReadDb n', '        testStart = Timer: ReadDb n')
+    $source = $source.Replace('        diskSnapshots(n) = ReadText(DbPath(n))', '        diskSnapshots(n) = ReadText(DbPath(n)): testRead = testRead + ElapsedMs(testStart)')
+    $source = $source.Replace('    phase = "表示行"', '    testPaint = Timer: phase = "表示行"')
+    $source = $source.Replace('    If sh.Range("V12").Value2 <>', '    testDraw = testDraw + ElapsedMs(testPaint): If sh.Range("V12").Value2 <>')
     $source += @'
+
+Private Function ElapsedMs(ByVal started As Double) As Double
+    Dim elapsed As Double
+    elapsed = Timer - started
+    If elapsed < 0 Then elapsed = elapsed + 86400
+    ElapsedMs = elapsed * 1000
+End Function
+
+Public Function TestMetrics() As String
+    TestMetrics = "CSV read/parse/write to sheet " & Round(testRead) & " ms, layout/buttons " & Round(testDraw) & " ms"
+    testRead = 0: testDraw = 0
+End Function
+
+Public Function TestChoice(ByVal key As String) As Long
+    testRenders = 0
+    ApplyChoice key
+    TestChoice = testRenders
+End Function
 
 Public Function TestSaveDb(ByVal n As Long) As String
     On Error GoTo Failed
@@ -98,9 +133,14 @@ End Function
     $timer = [Diagnostics.Stopwatch]::StartNew()
     $book = $excel.Workbooks.Open((Join-Path $temp '面会管理.xlsm'))
     Write-Host "Workbook open: $($timer.ElapsedMilliseconds) ms"
+    Write-Host ($excel.Run("'$($book.Name)'!TestMetrics"))
     $guide = $book.Worksheets.Item('受付')
     $engine = $book.Worksheets.Item('氏名検索')
     if ($engine.Range('B3').Value2 -ne 'READY') { throw "Workbook_Open failed: $($engine.Range('B3').Value2)" }
+    if ($engine.Range('B11').Formula -notlike '*NOW()*' -or $engine.Range('E40').Formula -like '*NOW()*') {
+        throw 'Expected live commit time and cached slot time'
+    }
+    if ($engine.Range('AZ1').Value2 -ne [datetime]::Today.ToOADate()) { throw 'Wrong clock day' }
     $flag = $book.Worksheets.Item('制約設定').Range('A8:A20').Find('end_of_life_ignore_capacity').Offset(0,1)
     if ($flag.Value2 -isnot [string] -or $flag.Value2 -cne 'false') { throw 'Capacity setting was coerced' }
     if ($book.Worksheets.Item('入居者管理').Range('G8').Value2 -cne '001') { throw 'Room lost leading zeros' }
@@ -177,10 +217,16 @@ End Function
     if ($engine.Range('L6').Value2 -ne 2) { throw 'Wrong second resident' }
     Assert-Picker B17 96
     Assert-Picker B18 96
+    [void]$excel.Run("'$($book.Name)'!TestMetrics")
     $timer.Restart()
     $guide.Range('B4').Value2 = 'yamada'
+    Write-Host "Name search including layout: $($timer.ElapsedMilliseconds) ms"
+    Write-Host ($excel.Run("'$($book.Name)'!TestMetrics"))
+    if (!$excel.EnableEvents -or !$excel.ScreenUpdating -or $excel.Calculation -ne $mode) { throw 'Excel state changed after name search' }
+    $timer.Restart()
     Invoke-Button ChooseFirst
-    Write-Host "Search and first available date: $($timer.ElapsedMilliseconds) ms"
+    Write-Host "Resident selection and first available date: $($timer.ElapsedMilliseconds) ms"
+    Write-Host ($excel.Run("'$($book.Name)'!TestMetrics"))
     if ($engine.Range('L6').Value2 -ne 1) { throw 'Wrong first resident' }
     $guide.Range('B15').Value2 = [datetime]::Today.AddDays(1).ToOADate()
     if ($engine.Range('AG8').Value2 -ne 1) { throw 'Stale daily booking count' }
@@ -194,7 +240,7 @@ End Function
     $stableTop = @{}
     foreach ($r in 29,98,99,104,105,110) { $stableTop[$r] = $guide.Rows.Item($r).Top }
     if ($guide.Range('E29').Text -notlike '*13:00～13:30*') { throw 'Time slot display is incomplete' }
-    $guide.Range('B16').Value2 = '13:00～13:30'
+    Invoke-Choice 'choice_slot_2'
     if (!$guide.Range('B16').Validation.Value -or
         [math]::Abs([double]$engine.Range('D10').Value2 - 13/24) -gt 0.000001 -or
         [math]::Abs([double]$engine.Range('F10').Value2 - 13.5/24) -gt 0.000001) {
@@ -203,8 +249,14 @@ End Function
     if ($guide.Range('A110').Text -ne '続柄を選択してください') { throw 'Relation guidance missing' }
     Assert-Picker B20 7
     Assert-Picker B21 3
-    $guide.Range('B20').Value2 = '子'
+    Invoke-Choice 'choice_relation_0'
+    Invoke-Choice 'choice_relation_1'
+    if ($guide.Shapes.Item('choice_relation_0').TextFrame.Characters().Text.StartsWith('✓ ') -or $guide.Range('B20').Value2 -ne '子') { throw 'Stale relation selection' }
     if ($guide.Range('A110').Text -ne '人数を選択してください' -or $guide.Shapes.Item('RegisterVisit').Visible) { throw 'Visitors guidance missing' }
+    Invoke-Choice 'choice_visitors_1'
+    if ($guide.Range('B21').Value2 -ne 2) { throw 'Wrong visitor count' }
+    $guide.Range('B21').MergeArea.ClearContents()
+    if ($guide.Shapes.Item('RegisterVisit').Visible) { throw 'Stale confirmation after clearing count' }
     $guide.Range('B21').Value2 = [double]2
     Assert-Layout
     if (!$guide.Shapes.Item('RegisterVisit').Visible) { throw 'Confirmation hidden' }

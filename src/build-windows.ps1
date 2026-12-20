@@ -15,7 +15,7 @@ try {
     $module = $project.VBComponents.Add(1)
     $module.Name = 'Database'
     $module.CodeModule.AddFromString([IO.File]::ReadAllText((Join-Path $PSScriptRoot 'vba\Database.bas'), [Text.Encoding]::UTF8))
-    $project.VBComponents.Item($book.CodeName).CodeModule.AddFromString("Private Sub Workbook_Open()`r`n    ShowGuide`r`n    LoadAll`r`n    ShowGuide`r`nEnd Sub`r`nPrivate Sub Workbook_BeforeClose(Cancel As Boolean)`r`n    BackupNow`r`n    CancelScheduledBackup`r`nEnd Sub`r`nPrivate Sub Workbook_SheetSelectionChange(ByVal Sh As Object, ByVal Target As Range)`r`n    If Sh.Name = `"月間カレンダー`" Then CalendarSelection Target`r`nEnd Sub`r`nPrivate Sub Workbook_SheetActivate(ByVal Sh As Object)`r`n    If Sh.Name = `"月間カレンダー`" Then RefreshCalendarNotes`r`n    If Sh.Name = `"本日の予定`" Then TodayActivated`r`nEnd Sub`r`nPrivate Sub Workbook_SheetBeforeDoubleClick(ByVal Sh As Object, ByVal Target As Range, Cancel As Boolean)`r`n    If Sh.Name = `"本日の予定`" And Target.CountLarge = 1 And Target.Row >= 8 And (Target.Column = 10 Or Target.Column = 11) Then`r`n        Cancel = True`r`n        TodayChoose Target.Row, Target.Column`r`n    End If`r`nEnd Sub`r`nPrivate Sub Workbook_SheetChange(ByVal Sh As Object, ByVal Target As Range)`r`n    If Sh.Name = `"受付`" Then`r`n        If Not Intersect(Target, Sh.Range(`"B4:F23`")) Is Nothing Then HomeChanged`r`n    ElseIf Sh.Name = `"月間カレンダー`" Then`r`n        If Not Intersect(Target, Sh.Range(`"B3`")) Is Nothing Then CalendarChanged`r`n    End If`r`nEnd Sub")
+    $project.VBComponents.Item($book.CodeName).CodeModule.AddFromString("Private Sub Workbook_Open()`r`n    ShowGuide`r`n    LoadAll`r`n    ShowGuide`r`nEnd Sub`r`nPrivate Sub Workbook_BeforeClose(Cancel As Boolean)`r`n    BackupNow`r`n    CancelScheduledBackup`r`nEnd Sub`r`nPrivate Sub Workbook_SheetSelectionChange(ByVal Sh As Object, ByVal Target As Range)`r`n    If Sh.Name = `"月間カレンダー`" Then CalendarSelection Target`r`nEnd Sub`r`nPrivate Sub Workbook_SheetActivate(ByVal Sh As Object)`r`n    SyncVisitClock`r`n    If Sh.Name = `"月間カレンダー`" Then RefreshCalendarNotes`r`n    If Sh.Name = `"本日の予定`" Then TodayActivated`r`nEnd Sub`r`nPrivate Sub Workbook_SheetBeforeDoubleClick(ByVal Sh As Object, ByVal Target As Range, Cancel As Boolean)`r`n    If Sh.Name = `"本日の予定`" And Target.CountLarge = 1 And Target.Row >= 8 And (Target.Column = 10 Or Target.Column = 11) Then`r`n        Cancel = True`r`n        TodayChoose Target.Row, Target.Column`r`n    End If`r`nEnd Sub`r`nPrivate Sub Workbook_SheetChange(ByVal Sh As Object, ByVal Target As Range)`r`n    If Sh.Name = `"受付`" Then`r`n        If Not Intersect(Target, Sh.Range(`"B4:F23`")) Is Nothing Then HomeChanged Target`r`n    ElseIf Sh.Name = `"月間カレンダー`" Then`r`n        If Not Intersect(Target, Sh.Range(`"B3`")) Is Nothing Then CalendarChanged`r`n    End If`r`nEnd Sub")
     $homeSheet = $book.Worksheets.Item('氏名検索')
     $people = $book.Worksheets.Item('入居者管理')
     $schedule = $book.Worksheets.Item('日時管理')
@@ -27,6 +27,11 @@ try {
     $today = $book.Worksheets.Add([Type]::Missing, $guide)
     $today.Name = "本日の予定"
     $excel.Calculation = -4135
+    # Keep the final decision live. Large lists share the clock maintained by the VBA events.
+    $dayRef = "'氏名検索'!" + '$AZ$1'
+    $timeRef = "'氏名検索'!" + '$AZ$2'
+    $homeSheet.Range('AZ1').Value2 = [datetime]::Today.ToOADate()
+    $homeSheet.Range('AZ2').Value2 = [datetime]::Now.ToOADate()
     $formulas = Get-Content -Raw -Encoding UTF8 (Join-Path $PSScriptRoot 'formulas.json') | ConvertFrom-Json
     foreach($sheetEntry in $formulas.PSObject.Properties) {
         $target = $book.Worksheets.Item($sheetEntry.Name)
@@ -39,13 +44,20 @@ try {
                 while($j -lt $entries.Count -and [int]($entries[$j].Name -replace '^[A-Z]+','') -eq (1 + [int]($entries[$j-1].Name -replace '^[A-Z]+',''))) {$j++}
                 $length = $j-$i
                 $arr = New-Object 'object[,]' $length,1
-                for($k=0;$k -lt $length;$k++) {$arr[$k,0]=$entries[$i+$k].Value}
+                for($k=0;$k -lt $length;$k++) {
+                    $entry = $entries[$i+$k]
+                    $formula = $entry.Value.Replace('TODAY()', $dayRef)
+                    if ($sheetEntry.Name -ne '氏名検索' -or $entry.Name -ne 'B11') {
+                        $formula = $formula.Replace('NOW()', $timeRef)
+                    }
+                    $arr[$k,0] = $formula
+                }
                 $target.Range($entries[$i].Name+':'+$entries[$j-1].Name).Formula = $arr
                 $i=$j
             }
         }
     }
-    $people.Range('H8:H507').FillDown()
+    $people.Range('H8:I507').FillDown()
     $schedule.Range('J8:K207').FillDown()
     $schedule.Range('O8:Q207').FillDown()
     $homeSheet.Range('AA8:AF1447').FillDown()
@@ -133,8 +145,8 @@ try {
     Add-Button $today "G3:I3" "来訪なし" "TodayNoShow"
     Add-Button $guide "A1:B1" "本日の予定" "ShowToday"
     $guide.Range("C1:D1").Merge()
-    $guide.Range("C1").Formula = '=IF(''氏名検索''!$B$3<>"READY","DB未読込・登録不可",IF(COUNTIFS(''予約管理''!$D$8:$D$3007,"<"&TODAY(),''予約管理''!$J$8:$J$3007,"予約済み")>0,"過去未確定あり",""))'
-    $people.Range('H:H').EntireColumn.Hidden = $true
+    $guide.Range("C1").Formula = '=IF(''氏名検索''!$B$3<>"READY","DB未読込・登録不可",IF(COUNTIFS(''予約管理''!$D$8:$D$3007,"<"&''氏名検索''!$AZ$1,''予約管理''!$J$8:$J$3007,"予約済み")>0,"過去未確定あり",""))'
+    $people.Range('H:I').EntireColumn.Hidden = $true
     $guide.Range('G:AA').EntireColumn.Hidden = $true
     $reservations.Range('M:U').EntireColumn.Hidden = $true
     $cal.Range('H:U').EntireColumn.Hidden = $true

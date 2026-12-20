@@ -137,6 +137,16 @@ class JudgmentTests(unittest.TestCase):
         self.doc.calculateAll()
         return self.cell(0, "B11").String
 
+    def test_search_candidates_and_clear_stale_tail(self):
+        for query, names in (("太郎", ["通常太郎", "別館太郎"]), ("タロウ", ["通常太郎", "別館太郎"]),
+                             ("TARO tsujo", ["通常太郎"]), ("該当なし", [])):
+            self.cell(7, "B4").String = query
+            self.doc.calculateAll()
+            self.assertEqual(self.cell(0, "D4").Value, len(names))
+            for i, name in enumerate(names):
+                self.assertTrue(self.cell(7, "M"+str(17+i)).String.startswith(name+" / "))
+            self.assertEqual(self.cell(7, "M"+str(17+len(names))).String, "")
+
     def test_reception_geometry(self):
         from unittest.mock import patch
         sheet = self.doc.Sheets.getByName("受付")
