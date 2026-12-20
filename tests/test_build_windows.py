@@ -131,6 +131,13 @@ class ReceptionExcelTests(unittest.TestCase):
         self.assertIn('Add-Button $guide "B1" "表示切替" "ToggleCompactView"',ps)
         self.assertLess(ps.index("A2,A12,A26,A28"), ps.index("function Add-Button"))
 
+    def test_reception_freezes_through_resident(self):
+        vb = (ROOT/'src/vba/Database.bas').read_text()
+        guide = vb.split('Public Sub ShowGuide()',1)[1].split('End Sub',1)[0]
+        self.assertIn('W(8).Range("B4").Select',guide)
+        for setting in ('.SplitColumn = 0','.SplitRow = 4','.FreezePanes = True','.ScrollRow = 5'):
+            self.assertIn(setting,guide)
+
     def test_only_runtime_workbook_blocks_saves(self):
         ps = (ROOT/'src/build-windows.ps1').read_text(encoding='utf-8-sig')
         before_save = ps.split('Private Sub Workbook_BeforeSave(',1)[1].split('End Sub',1)[0]

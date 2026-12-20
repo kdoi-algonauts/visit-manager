@@ -818,8 +818,15 @@ def load_core():
         cell(0,"B3").String="ERROR"
         raise
 
+def use_transient_document(document):
+    # Calc asks about unsaved changes before the OnPrepareUnload backup.
+    # Keep the view editable, but do not mark this ODS dirty during the session.
+    document.setModified(False)
+    document.disableSetModified()
+
 @action
 def open_app(*args):
+    use_transient_document(doc())
     set_window_layout(False)
     guide()
     load_core()
@@ -1095,9 +1102,20 @@ def search_next(apply):
 def guide(*args):
     controller = doc().CurrentController
     controller.setActiveSheet(sheet(7))
+    # Calc can use the cursor as its split point while the frame is opening.
+    # A5 also works when the search guidance row is currently folded.
+    if not controller.hasFrozenPanes() or controller.getCount()!=2 or controller.getSplitColumn()!=0:
+        controller.freezeAtPosition(0,0)
+        controller.select(cell(7,"A5"))
+        controller.setFirstVisibleRow(0)
+        controller.setFirstVisibleColumn(0)
+        controller.freezeAtPosition(0,4)
     controller.select(cell(7,"B4"))
-    controller.setFirstVisibleRow(0)
-    controller.setFirstVisibleColumn(0)
+    for index in range(controller.getCount()):
+        pane=controller.getByIndex(index)
+        pane.setFirstVisibleColumn(0)
+        if pane.getFirstVisibleRow()>=4:
+            pane.setFirstVisibleRow(4)
 
 @action
 def calendar_all(*args):
