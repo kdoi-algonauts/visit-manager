@@ -125,6 +125,7 @@ try {
         $script:stage = "ボタン $name ($address)"
         $range = $sheet.Range($address)
         $gap = if ($sheet.Name -eq '受付') { 2 } else { 1 }
+        if ($action -eq 'ChooseReception') { $gap = 0.75 }
         $btn = $sheet.Buttons().Add($range.Left + $gap, $range.Top + $gap, $range.Width - 2*$gap, $range.Height - 2*$gap)
         if ($sheet.Name -eq '受付') { $btn.Font.Size = 10 }
         $btn.Caption = $caption; $btn.OnAction = $action; $btn.Name = $name

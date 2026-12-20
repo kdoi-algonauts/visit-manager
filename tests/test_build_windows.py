@@ -141,6 +141,9 @@ class ReceptionExcelTests(unittest.TestCase):
         vb = (ROOT/'src/vba/Database.bas').read_text()
         ps = (ROOT/'src/build-windows.ps1').read_text(encoding='utf-8-sig')
         self.assertIn('btn.Placement = xlFreeFloating', vb)
+        self.assertIn('placementMode = xlMove\n', vb)
+        self.assertIn("if ($action -eq 'ChooseReception') { $gap = 0.75 }", ps)
+        self.assertIn('inset = 0.75', vb)
         self.assertNotRegex(vb, r'sh\.Rows\("\d+"\)')
         for index, name in enumerate(('ChooseFirst','ChooseSecond','ChooseThird','ChooseFourth'), 1):
             self.assertIn(f'Public Sub {name}()', vb)
