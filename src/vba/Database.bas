@@ -11,6 +11,14 @@ Private calendarNotesBusy As Boolean
 Private todayTouched As Object
 Private diskSnapshots(2 To 5) As String
 Private lockDepth As Long
+Private lastBackup As Date
+Private backupPending As Boolean
+Private backupScheduled As Date
+' The value-only XLSX is rebuilt on save at most this often; load, close and the button always rebuild.
+Private Const BackupIntervalMinutes As Long = 15
+' CSV generations in db\backup: every copy from the last 90 days, then the newest per month.
+Private Const GenerationDays As Long = 90
+Private Const ConflictMessage As String = "DBが他で変更されました。再読込してください。"
 Private Const ResidentAffiliation As Long = 5
 Private Const ResidentStatus As Long = 6
 ' BEGIN RECEPTION
@@ -419,11 +427,11 @@ Private Sub SaveDb(ByVal n As Long)
     AcquireDbLock
     On Error GoTo Failed
     For j = 2 To 5
-        If ReadText(DbPath(j)) <> diskSnapshots(j) Then Err.Raise 5, , "DBが他で変更されました。再読込してください。"
+        If ReadText(DbPath(j)) <> diskSnapshots(j) Then Err.Raise 5, , ConflictMessage
     Next
     SaveDbLocked n
     diskSnapshots(n) = snapshots(n)
-    BackupNow
+    BackupIfStale
     RefreshCalendarNotes
     ReleaseDbLock
     Exit Sub
@@ -441,6 +449,7 @@ Private Sub SaveDbLocked(ByVal n As Long)
     old = folder & "\" & DbName(n) & "." & Format$(Now, "yyyymmdd_hhnnss") & ".bak"
     If Len(Dir(old)) > 0 Then old = old & "." & CStr(CLng(Timer * 1000))
     FileCopy p, old
+    PruneGenerations folder, DbName(n)
     WriteText tmp, s
     If ReadText(tmp) <> s Then Err.Raise 5, , "Temporary CSV verification failed."
     If MoveFileExW(StrPtr(tmp), StrPtr(p), 9) = 0 Then Err.Raise 5, , "Could not replace CSV."
@@ -480,7 +489,11 @@ Public Sub SaveCurrent()
     Exit Sub
 Failed:
     autoBusy = False
-    MsgBox Err.Description, vbExclamation
+    If Err.Description = ConflictMessage Then
+        MsgBox ConflictMessage & vbCrLf & "編集中のシートは保存されていません。内容を控えてから「DB再読込」を押してください。", vbExclamation
+    Else
+        MsgBox Err.Description, vbExclamation
+    End If
 End Sub
 Private Function NewRow(ByVal n As Long) As Long
     Dim r As Long
@@ -564,7 +577,11 @@ Failed:
     autoBusy = False
     If r > 0 Then W(5).Range(W(5).Cells(r, 1), W(5).Cells(r, 12)).ClearContents
     If oldRow > 0 Then W(5).Cells(oldRow, 10).Value2 = "予約済み"
-    MsgBox why, vbExclamation
+    If why = ConflictMessage Then
+        OfferReloadAfterConflict
+    Else
+        MsgBox why, vbExclamation
+    End If
 End Sub
 Private Function ChangeVisitStatus(ByVal rid As Long, ByVal target As String, ByVal expectedResident As Long, ByVal correction As Boolean) As Boolean
     Dim hit As Variant, r As Long, prev As String, why As String, changed As Boolean
@@ -620,7 +637,11 @@ Public Sub CancelVisit()
     Exit Sub
 Failed:
     autoBusy = False
-    MsgBox Err.Description, vbExclamation
+    If Err.Description = ConflictMessage Then
+        OfferReloadAfterConflict
+    Else
+        MsgBox Err.Description, vbExclamation
+    End If
 End Sub
 Public Sub ShowGuide(): W(8).Activate: End Sub
 Public Sub ShowAllCalendar()
@@ -1257,6 +1278,8 @@ Public Sub BackupNow()
     PruneDaily root & "\daily"
     Application.DisplayAlerts = oldAlerts
     W(8).Range("C2").Value2 = "最終出力 " & Format$(Now, "mm/dd hh:nn")
+    lastBackup = Now
+    backupPending = False
     ReleaseDbLock
     Exit Sub
 Failed:
@@ -1341,7 +1364,12 @@ Private Sub DirectStatus(ByVal target As String, Optional ByVal row As Long = 0)
     End If
     Exit Sub
 Failed:
-    MsgBox Err.Description, vbExclamation
+    If Err.Description = ConflictMessage Then
+        OfferReloadAfterConflict
+        If loaded Then ShowToday
+    Else
+        MsgBox Err.Description, vbExclamation
+    End If
 End Sub
 Public Sub TodayChoose(ByVal row As Long, ByVal col As Long)
     If col = 10 Then DirectStatus "予約済み", row
@@ -1358,24 +1386,94 @@ Public Sub TodayNoShow()
 End Sub
 
 
+Private Function LockDir() As String
+    LockDir = ThisWorkbook.Path & "\db\.visit-write-lock"
+End Function
+Private Function LockBusyMessage() As String
+    Dim owner As String
+    On Error Resume Next
+    owner = Trim$(Replace(Replace(ReadText(LockDir & "\owner.txt"), vbCr, ""), vbLf, ""))
+    On Error GoTo 0
+    LockBusyMessage = "DBが使用中です" & IIf(Len(owner) > 0, "（使用中: " & owner & "）", "") & "。しばらく待って再度操作してください。続く場合は、その端末が操作中でないことを確認してから管理者がロックを確認してください。"
+End Function
 Private Sub AcquireDbLock()
     If lockDepth = 0 Then
         On Error GoTo Busy
-        MkDir ThisWorkbook.Path & "\db\.visit-write-lock"
+        MkDir LockDir
+        On Error Resume Next
+        ' Who holds the lock, shown to other PCs while it is held.
+        WriteText LockDir & "\owner.txt", Environ$("COMPUTERNAME") & " / " & Environ$("USERNAME") & " / " & Format$(Now, "yyyy-mm-dd hh:nn:ss")
+        On Error GoTo 0
     End If
     lockDepth = lockDepth + 1
     Exit Sub
 Busy:
-    Err.Raise 5, , "DBが使用中です。管理者がロックを確認してください。"
+    Err.Raise 5, , LockBusyMessage()
 End Sub
 Private Sub ReleaseDbLock()
     If lockDepth <= 0 Then Exit Sub
     lockDepth = lockDepth - 1
     If lockDepth = 0 Then
         On Error Resume Next
-        RmDir ThisWorkbook.Path & "\db\.visit-write-lock"
+        If Len(Dir(LockDir & "\owner.txt")) > 0 Then Kill LockDir & "\owner.txt"
+        Err.Clear
+        RmDir LockDir
         If Err.Number <> 0 Then MsgBox "DBロック解除失敗。管理者へ連絡してください。", vbExclamation
     End If
+End Sub
+
+Private Sub BackupIfStale()
+    If lastBackup > 0 And Now - lastBackup < BackupIntervalMinutes / 1440# Then
+        backupPending = True
+        W(8).Range("C2").Value2 = "最終出力 " & Format$(lastBackup, "mm/dd hh:nn") & "（以降の変更は未反映）"
+        ScheduleBackup
+    Else
+        BackupNow
+    End If
+End Sub
+Private Sub ScheduleBackup()
+    If backupScheduled > 0 Then Exit Sub
+    backupScheduled = lastBackup + BackupIntervalMinutes / 1440#
+    On Error Resume Next
+    Application.OnTime backupScheduled, "'" & ThisWorkbook.Name & "'!PendingBackup"
+    If Err.Number <> 0 Then backupScheduled = 0
+End Sub
+Public Sub PendingBackup()
+    backupScheduled = 0
+    If backupPending Then BackupNow
+End Sub
+' Called from Workbook_BeforeClose so a pending timer does not reopen the workbook.
+Public Sub CancelScheduledBackup()
+    If backupScheduled = 0 Then Exit Sub
+    On Error Resume Next
+    Application.OnTime backupScheduled, "'" & ThisWorkbook.Name & "'!PendingBackup", , False
+    backupScheduled = 0
+End Sub
+
+Private Sub OfferReloadAfterConflict()
+    Dim who As Variant, draft(0 To 5) As Variant, addrs As Variant, i As Long
+    If MsgBox("他の端末でDBが更新されました。最新の内容を読み込み直しますか？" & vbCrLf & "受付で入力中の氏名・希望日時・続柄・人数は残します。予約変更中だった場合は、もう一度「予約を変更」から操作してください。", vbYesNo + vbQuestion) <> vbYes Then Exit Sub
+    addrs = Array(VisitDateCell, SlotCell, StartCell, EndCell, RelationCell, VisitorsCell)
+    who = W(8).Range("B4").Value2
+    For i = 0 To 5
+        draft(i) = W(8).Range(addrs(i)).Value2
+    Next
+    LoadAll
+    If Not loaded Or Len(CStr(who)) = 0 Then Exit Sub
+    On Error GoTo Failed
+    autoBusy = True
+    W(8).Range("B4").Value2 = who
+    ResetNameInput
+    For i = 0 To 5
+        If Len(CStr(draft(i))) > 0 Then W(8).Range(addrs(i)).Value2 = draft(i)
+    Next
+    RefreshNext
+    autoBusy = False
+    MsgBox "最新の内容を読み込みました。判定を確認してから、もう一度確定してください。", vbInformation
+    Exit Sub
+Failed:
+    autoBusy = False
+    MsgBox Err.Description, vbExclamation
 End Sub
 Private Sub ClearChange()
     W(8).Range(ChangeIdCell).Value2 = 0
@@ -1451,6 +1549,10 @@ Private Sub PruneDaily(ByVal path As String)
     Set days = CreateObject("Scripting.Dictionary")
     Set folder = fs.GetFolder(path)
     For Each f In folder.SubFolders
+        ' Incomplete folders (no XLSX) are kept for inspection for 30 days.
+        If f.Name Like "########_######_#*" And Not fs.FileExists(f.Path & "\面会予定.xlsx") Then
+            If Left$(f.Name, 8) < Format$(Date - 29, "yyyymmdd") Then drop.Add f.Path
+        End If
         If f.Name Like "########_######_#*" And fs.FileExists(f.Path & "\面会予定.xlsx") Then
             key = Left$(f.Name, 8)
             If Not days.Exists(key) Then
@@ -1472,4 +1574,35 @@ Private Sub PruneDaily(ByVal path As String)
     Exit Sub
 Warn:
     Debug.Print "Snapshot retention warning: " & Err.Description
+End Sub
+
+Private Sub PruneGenerations(ByVal path As String, ByVal csvName As String)
+    ' Only this CSV's .bak copies; recent ones all stay, older ones keep the newest per month.
+    On Error GoTo Warn
+    Dim fs As Object, f As Object, months As Object, drop As New Collection, stamp As String, key As String, cutoff As String, item As Variant
+    Set fs = CreateObject("Scripting.FileSystemObject")
+    Set months = CreateObject("Scripting.Dictionary")
+    cutoff = Format$(Date - GenerationDays, "yyyymmdd")
+    For Each f In fs.GetFolder(path).Files
+        If Left$(f.Name, Len(csvName) + 1) = csvName & "." And InStr(f.Name, ".bak") > 0 Then
+            stamp = Mid$(f.Name, Len(csvName) + 2, 8)
+            If stamp Like "########" And stamp < cutoff Then
+                key = Left$(stamp, 6)
+                If Not months.Exists(key) Then
+                    months.Add key, f.Name
+                ElseIf f.Name > months(key) Then
+                    drop.Add path & "\" & months(key)
+                    months(key) = f.Name
+                Else
+                    drop.Add f.Path
+                End If
+            End If
+        End If
+    Next
+    For Each item In drop
+        fs.DeleteFile CStr(item), True
+    Next
+    Exit Sub
+Warn:
+    Debug.Print "Backup generation retention warning: " & Err.Description
 End Sub
