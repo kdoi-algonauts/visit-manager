@@ -190,15 +190,15 @@ End Function
 Private Sub ValidateRow(ByVal n As Long, ByVal a As Variant)
     Dim s As String
     If n = 2 Then
-        If Len(Trim$(a(2))) = 0 Then Err.Raise 5, , "Name or affiliation invalid."
+        If Len(Trim$(a(2))) = 0 Then Err.Raise 5, , "入居者の氏名を入力してください。"
         If Not IsAffiliation(a(ResidentAffiliation)) Then Err.Raise 5, , "入居者の所属「" & a(ResidentAffiliation) & "」が制約設定の所属（affiliations）にありません。"
-        If InStr("|alive|end_of_life|hospitalized|discharged|deceased|", "|" & a(ResidentStatus) & "|") = 0 Then Err.Raise 5, , "Resident status invalid."
+        If InStr("|alive|end_of_life|hospitalized|discharged|deceased|", "|" & a(ResidentStatus) & "|") = 0 Then Err.Raise 5, , "入居者の状態が正しくありません。"
     ElseIf n = 3 Then
-        If a(2) <> "" And a(3) <> "" Then Err.Raise 5, , "Supply date or weekday, not both."
-        If a(3) <> "" And InStr("|MON|TUE|WED|THU|FRI|SAT|SUN|", "|" & a(3) & "|") = 0 Then Err.Raise 5, , "Invalid weekday."
-        If a(4) = "" Or a(5) = "" Or a(4) >= a(5) Then Err.Raise 5, , "Time range invalid."
+        If a(2) <> "" And a(3) <> "" Then Err.Raise 5, , "日時管理では日付と曜日のどちらか一方だけを入力してください。"
+        If a(3) <> "" And InStr("|MON|TUE|WED|THU|FRI|SAT|SUN|", "|" & a(3) & "|") = 0 Then Err.Raise 5, , "曜日は MON～SUN で入力してください。"
+        If a(4) = "" Or a(5) = "" Or a(4) >= a(5) Then Err.Raise 5, , "開始・終了時刻を確認してください（終了は開始より後）。"
         If a(6) <> "ALL" And Not IsAffiliation(a(6)) Then Err.Raise 5, , "日時管理の所属「" & a(6) & "」が制約設定の所属（affiliations）にありません。"
-        If InStr("|open|slot|closed|", "|" & a(7) & "|") = 0 Then Err.Raise 5, , "Rule type invalid."
+        If InStr("|open|slot|closed|", "|" & a(7) & "|") = 0 Then Err.Raise 5, , "区分は open / slot / closed から選んでください。"
         If a(7) = "slot" Then
             If a(6) = "ALL" Or a(8) = "" Then Err.Raise 5, , "slot requires explicit affiliation and positive capacity."
         ElseIf a(8) <> "" Then
@@ -233,11 +233,11 @@ Private Sub ValidateRow(ByVal n As Long, ByVal a As Variant)
                 Err.Raise 5, , "Unknown policy key."
         End Select
     ElseIf n = 5 Then
-        If a(2) = "" Or a(3) = "" Or a(4) = "" Or a(5) = "" Or a(6) = "" Or a(5) >= a(6) Or a(9) = "" Then Err.Raise 5, , "Incomplete reservation."
-        If Application.CountIf(W(2).Range("A8:A507"), CDbl(a(2))) <> 1 Then Err.Raise 5, , "Unknown resident ID."
-        If Len(Trim$(a(7))) = 0 Then Err.Raise 5, , "Invalid affiliation."
-        If Len(Trim$(a(8))) = 0 Then Err.Raise 5, , "Relationship required."
-        If InStr("|booked|completed|cancelled|no_show|", "|" & a(10) & "|") = 0 Then Err.Raise 5, , "Invalid reservation status."
+        If a(2) = "" Or a(3) = "" Or a(4) = "" Or a(5) = "" Or a(6) = "" Or a(5) >= a(6) Or a(9) = "" Then Err.Raise 5, , "予約データに不足があります。"
+        If Application.CountIf(W(2).Range("A8:A507"), CDbl(a(2))) <> 1 Then Err.Raise 5, , "予約の入居者IDが入居者管理にありません。"
+        If Len(Trim$(a(7))) = 0 Then Err.Raise 5, , "予約時の所属が空欄です。"
+        If Len(Trim$(a(8))) = 0 Then Err.Raise 5, , "続柄を入力してください。"
+        If InStr("|booked|completed|cancelled|no_show|", "|" & a(10) & "|") = 0 Then Err.Raise 5, , "予約の状態が正しくありません。"
     End If
 End Sub
 Private Function Canonical(ByVal n As Long) As String
@@ -532,10 +532,8 @@ Public Sub SaveCurrent()
     End If
     If Not WarnSettings(n) Then Exit Sub
     SaveDb n
-    If n = 4 Then
-        ConfigureVisitorLists
-        ConfigureAffiliationLists
-    End If
+    If n = 4 Then ConfigureVisitorLists
+    If n = 4 Then ConfigureAffiliationLists
     If n = 2 Then
         autoBusy = True
         W(8).Range("B4:F4").ClearContents
