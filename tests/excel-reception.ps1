@@ -80,6 +80,13 @@ function Invoke-Choice($key) {
     if (!$guide.Shapes.Item($key).TextFrame.Characters().Text.StartsWith('✓ ')) { throw "Missing selection mark: $key" }
     if ($key -like "choice_slot_*") { Assert-Layout }
 }
+function Assert-ResidentPane {
+    $window = $excel.ActiveWindow
+    if (!$window.FreezePanes -or $window.SplitRow -ne 4 -or $window.SplitColumn -ne 0 -or
+        $window.Panes.Count -ne 2 -or $window.Panes.Item(1).VisibleRange.Row -ne 1) {
+        throw 'Reception must freeze through the resident field only'
+    }
+}
 function Assert-WindowMode($compact) {
     if ($compact) {
         if (!$excel.DisplayFullScreen -or $excel.DisplayFormulaBar -or $excel.DisplayStatusBar) {
@@ -206,6 +213,7 @@ End Function
     Write-Host "Workbook open: $($timer.ElapsedMilliseconds) ms"
     Write-Host ($excel.Run("'$($book.Name)'!TestMetrics"))
     $guide = $book.Worksheets.Item('受付')
+    Assert-ResidentPane
     Assert-WindowMode $true
     Invoke-Button ToggleCompactView
     Assert-WindowMode $false
@@ -338,6 +346,12 @@ End Function
         if (!$guide.Rows.Item($r).Hidden) { throw "Redundant row $r visible" }
     }
     if ($guide.Rows.Item(110).Hidden -or $guide.Shapes.Item('RegisterVisit').Visible -or $guide.Range('A110').Text -ne '時間枠を選択してください') { throw 'Initial guide missing' }
+    $excel.ActiveWindow.Panes.Item(2).ScrollRow = 29
+    Assert-ResidentPane
+    if ($excel.ActiveWindow.Panes.Item(2).ScrollRow -lt 29) { throw 'Lower pane did not scroll' }
+    $excel.Run("'$($book.Name)'!ShowGuide")
+    Assert-ResidentPane
+    if ($excel.ActiveWindow.Panes.Item(2).ScrollRow -gt 6) { throw 'Did not return to first visible details' }
     $stableTop = @{}
     foreach ($r in 29,98,99,104,105,110) { $stableTop[$r] = $guide.Rows.Item($r).Top }
     if ($guide.Range('E29').Text -notlike '*13:00～13:30*') { throw 'Time slot display is incomplete' }

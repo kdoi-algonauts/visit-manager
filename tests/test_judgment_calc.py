@@ -102,6 +102,7 @@ class JudgmentTests(unittest.TestCase):
             sheet = cls.doc.Sheets.getByName(a.SHEET_NAMES[i + 1])
             sheet.getCellRangeByPosition(0, 7, width - 1, 6 + a.LIMITS[i]).setDataArray(
                 tuple(decoded) + tuple(("",) * width for _ in range(a.LIMITS[i] - len(decoded))))
+        a.use_transient_document(cls.doc)
         cls.cell(0, "B3").String = "READY"
         cls.doc.calculateAll()
 
@@ -147,6 +148,14 @@ class JudgmentTests(unittest.TestCase):
                 self.assertTrue(self.cell(7, "M"+str(17+i)).String.startswith(name+" / "))
             self.assertEqual(self.cell(7, "M"+str(17+len(names))).String, "")
 
+    def test_ods_session_does_not_request_save(self):
+        self.choose("1")
+        self.assertFalse(self.doc.isModified())
+        self.cell(7,"B4").String="タロウ"
+        self.doc.calculateAll()
+        self.assertEqual(self.cell(0,"D4").Value,2)
+        self.assertFalse(self.doc.isModified())
+
     def test_reception_geometry(self):
         from unittest.mock import patch
         sheet = self.doc.Sheets.getByName("受付")
@@ -177,6 +186,22 @@ class JudgmentTests(unittest.TestCase):
             self.assertIn("10:30～11:00", self.cell(7, "A29").String)
             self.assertIn("従来:1", self.cell(7, "A29").String)
             self.assertIn("11:00～11:30", self.cell(7, "C29").String)
+            self.a.guide()
+            view=self.doc.CurrentController
+            self.assertTrue(view.hasFrozenPanes())
+            self.assertEqual(view.getSplitColumn(),0)
+            # Calc reports the next visible split row when row 5 is folded.
+            self.assertIn(view.getSplitRow(),(4,5))
+            self.assertEqual(view.getCount(),2)
+            panes=sorted((view.getByIndex(i) for i in range(2)),key=lambda pane:pane.getFirstVisibleRow())
+            panes[1].setFirstVisibleRow(28)
+            self.assertEqual(panes[0].getFirstVisibleRow(),0)
+            self.assertGreaterEqual(panes[1].getFirstVisibleRow(),28)
+            view.setActiveSheet(self.a.sheet(1))
+            self.a.guide()
+            self.assertEqual(view.getCount(),2)
+            self.assertIn(sorted(view.getByIndex(i).getFirstVisibleRow() for i in range(2)),([0,4],[0,5]))
+            self.assertEqual(view.Selection.RangeAddress.StartRow,3)
             self.assertIn("受付可能", self.cell(7,"C14").String)
             self.assertIn("最終面会", self.cell(7,"C6").String)
             self.assertIn("過去未確定", self.cell(7,"C1").String)

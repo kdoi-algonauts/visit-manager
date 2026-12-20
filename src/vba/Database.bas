@@ -979,8 +979,20 @@ End Sub
 Public Sub ShowGuide()
     W(8).Activate
     W(8).Range("B4").Select
-    ActiveWindow.ScrollRow = 1
-    ActiveWindow.ScrollColumn = 1
+    ' Row 2 is hidden; the third visible row is the resident field on row 4.
+    With ActiveWindow
+        If Not .FreezePanes Or .SplitRow <> 4 Or .SplitColumn <> 0 Then
+            .FreezePanes = False
+            .Split = False
+            .ScrollRow = 1
+            .ScrollColumn = 1
+            .SplitColumn = 0
+            .SplitRow = 4
+            .FreezePanes = True
+        End If
+        .ScrollRow = 5
+        .ScrollColumn = 1
+    End With
 End Sub
 Public Sub ShowAllCalendar()
     On Error GoTo Failed
@@ -1002,7 +1014,7 @@ Failed:
     autoBusy = False
     MsgBox Err.Description, vbExclamation
 End Sub
-Public Sub ShowHome(): W(8).Activate: End Sub
+Public Sub ShowHome(): ShowGuide: End Sub
 Public Sub ShowPeople(): W(2).Activate: End Sub
 Public Sub ShowSchedule(): W(3).Activate: End Sub
 Public Sub ShowPolicy(): W(4).Activate: End Sub
