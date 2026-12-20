@@ -15,7 +15,12 @@ function Show-Owner {
     # A concurrent launch may still be writing its first line.
     $info = ''
     for ($i=0; $i -lt 5 -and !$info; $i++) {
-        $reader = [IO.File]::Open($status,'Open','Read','ReadWrite')
+        try { $reader = [IO.File]::Open($status,'Open','Read','ReadWrite') }
+        catch [IO.FileNotFoundException] {
+            # The other PC finished between the check and this read.
+            [void](Show-Notice "直前に使用が終わりました。もう一度「面会管理を起動」を開いてください。")
+            return
+        }
         try {
             $text = [IO.StreamReader]::new($reader,[Text.Encoding]::UTF8)
             try { $info = $text.ReadToEnd() } finally { $text.Dispose() }
@@ -82,18 +87,25 @@ function Start-Visit {
         Start-VisitWorkbook $path
         $release = $false
         # Office may reuse a running process. Track this document, not the process.
-        $deadline = [datetime]::UtcNow.AddMinutes(2)
-        while (!(Test-OfficeLock $marker)) {
-            if ([datetime]::UtcNow -ge $deadline) {
-                throw '起動の確認ができません。利用状況.txt は残しています。管理者にご連絡ください。'
+        $timedOut = $false
+        try {
+            $deadline = [datetime]::UtcNow.AddMinutes(2)
+            while (!(Test-OfficeLock $marker)) {
+                if ([datetime]::UtcNow -ge $deadline) { $timedOut = $true; break }
+                Start-Sleep -Milliseconds 250
             }
-            Start-Sleep -Milliseconds 250
+            if (!$timedOut) {
+                do {
+                    while (Test-OfficeLock $marker) { Start-Sleep -Seconds 2 }
+                    Start-Sleep -Seconds 1
+                } while (Test-OfficeLock $marker)
+                $release = $true
+            }
+        } catch {
+            # A dropped network connection must not end in an English system message.
+            throw "共有フォルダーを確認できなくなりました。利用状況.txt は残しています。ブックを閉じてから管理者にご連絡ください。`r`n`r`n$($_.Exception.Message)"
         }
-        do {
-            while (Test-OfficeLock $marker) { Start-Sleep -Seconds 2 }
-            Start-Sleep -Seconds 1
-        } while (Test-OfficeLock $marker)
-        $release = $true
+        if ($timedOut) { throw '起動の確認ができません。利用状況.txt は残しています。管理者にご連絡ください。' }
     } finally {
         $session.Dispose()
         if ($release) { [IO.File]::Delete($status) }

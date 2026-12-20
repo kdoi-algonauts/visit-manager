@@ -82,3 +82,15 @@ class LauncherTests(unittest.TestCase):
         p = self.start('PC')
         self.assertIn(b'PC-OLD',p.communicate(timeout=8)[0])
         self.assertEqual(self.status.read_text(),'PC-OLD')
+
+
+class LauncherFileTests(unittest.TestCase):
+    def test_cmd_runs_from_any_share(self):
+        cmd = (ROOT / '面会管理を起動.cmd').read_bytes()
+        self.assertIn(b'-ExecutionPolicy Bypass', cmd)
+        self.assertNotIn(b'\n', cmd.replace(b'\r\n', b''))
+
+    def test_network_errors_are_explained(self):
+        source = (ROOT / 'src/launch-windows.ps1').read_text(encoding='utf-8-sig')
+        self.assertIn('直前に使用が終わりました', source)
+        self.assertIn('共有フォルダーを確認できなくなりました', source)
