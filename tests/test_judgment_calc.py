@@ -180,6 +180,17 @@ class JudgmentTests(unittest.TestCase):
             self.assertIn("受付可能", self.cell(7,"C14").String)
             self.assertIn("最終面会", self.cell(7,"C6").String)
             self.assertIn("過去未確定", self.cell(7,"C1").String)
+            layout=self.doc.CurrentController.Frame.LayoutManager
+            initial=layout.isVisible()
+            try:
+                self.a.set_window_layout(False)
+                self.assertFalse(layout.isVisible())
+                self.a.toggle_compact_view()
+                self.assertTrue(layout.isVisible())
+                self.a.toggle_compact_view()
+                self.assertFalse(layout.isVisible())
+            finally:
+                self.a.set_window_layout(initial)
             self.a.show_backup_status("最終 12/21 06:35")
             self.assertIn("12/21 06:35",sheet.DrawPage.Forms.getByName("VisitControls").getByName("manual_backup").Label)
             self.choose("5")

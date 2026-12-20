@@ -7,6 +7,9 @@ Private Declare Function MoveFileExW Lib "kernel32" (ByVal src As Long, ByVal ds
 #End If
 Private snapshots(2 To 5) As String
 Private loaded As Boolean
+Private compactRequested As Boolean, compactApplied As Boolean
+Private previousFullScreen As Boolean, fullScreenBarsSaved As Boolean
+Private previousFormulaBar As Boolean, previousStatusBar As Boolean
 Private autoBusy As Boolean
 Private residentKeys(1 To 500) As String
 Private residentLabels As Variant
@@ -924,6 +927,55 @@ Failed:
         MsgBox Err.Description, vbExclamation
     End If
 End Sub
+' Excel owns these settings at application scope. Restore them on every
+' workbook switch, including when opening a second workbook for a backup.
+Public Sub StartCompactView()
+    compactRequested = True
+    ApplyCompactView
+End Sub
+
+Public Sub ApplyCompactView()
+    If Not compactRequested Or compactApplied Then Exit Sub
+    If Not Application.ActiveWorkbook Is ThisWorkbook Then Exit Sub
+    On Error GoTo Failed
+    previousFullScreen = Application.DisplayFullScreen
+    compactApplied = True
+    If Not previousFullScreen Then Application.DisplayFullScreen = True
+    previousFormulaBar = Application.DisplayFormulaBar
+    previousStatusBar = Application.DisplayStatusBar
+    fullScreenBarsSaved = True
+    Application.DisplayFormulaBar = False
+    Application.DisplayStatusBar = False
+    Exit Sub
+Failed:
+    RestoreWindowView
+End Sub
+
+Public Sub RestoreWindowView()
+    If Not compactApplied Then Exit Sub
+    On Error Resume Next
+    compactApplied = False
+    If fullScreenBarsSaved Then
+        Application.DisplayFormulaBar = previousFormulaBar
+        Application.DisplayStatusBar = previousStatusBar
+        fullScreenBarsSaved = False
+    End If
+    Application.DisplayFullScreen = previousFullScreen
+End Sub
+
+Public Sub StopCompactView()
+    compactRequested = False
+    RestoreWindowView
+End Sub
+
+Public Sub ToggleCompactView()
+    If compactApplied Then
+        StopCompactView
+    Else
+        StartCompactView
+    End If
+End Sub
+
 Public Sub ShowGuide()
     W(8).Activate
     W(8).Range("B4").Select

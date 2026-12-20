@@ -16,9 +16,10 @@ class NavigationTests(unittest.TestCase):
 
     def test_guide_opens_before_database_load(self):
         calls=[]
-        with patch.object(a,'guide',side_effect=lambda: calls.append('guide')), \
+        with patch.object(a,'set_window_layout') as layout, patch.object(a,'guide',side_effect=lambda: calls.append('guide')), \
              patch.object(a,'load_core',side_effect=lambda: calls.append('load')), patch.object(a,'render_today',side_effect=lambda: calls.append('today')):
             a.open_app.__wrapped__()
+            layout.assert_called_once_with(False)
         self.assertEqual(calls,['guide','load','guide'])
 
     def test_all_residents_calendar_clears_selection(self):

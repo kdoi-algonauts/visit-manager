@@ -125,6 +125,10 @@ class ReceptionExcelTests(unittest.TestCase):
         startup = ps.split("Private Sub Workbook_Open()",1)[1].split("End Sub",1)[0]
         self.assertIn("ShowGuide", startup)
         self.assertNotIn("ShowToday", startup)
+        self.assertIn("StartCompactView",startup)
+        self.assertIn("Workbook_Deactivate()\n    RestoreWindowView",ps)
+        self.assertIn("Workbook_Activate()\n    ApplyCompactView",ps)
+        self.assertIn('Add-Button $guide "B1" "表示切替" "ToggleCompactView"',ps)
         self.assertLess(ps.index("A2,A12,A26,A28"), ps.index("function Add-Button"))
 
     def test_only_runtime_workbook_blocks_saves(self):
@@ -132,6 +136,7 @@ class ReceptionExcelTests(unittest.TestCase):
         before_save = ps.split('Private Sub Workbook_BeforeSave(',1)[1].split('End Sub',1)[0]
         self.assertIn('Cancel = True',before_save)
         closing = ps.split('Private Sub Workbook_BeforeClose(',1)[1].split('End Sub',1)[0]
+        self.assertLess(closing.index('StopCompactView'),closing.index('BackupNow'))
         self.assertLess(closing.index('BackupNow'),closing.index('Me.Saved = True'))
         self.assertLess(closing.index('CancelScheduledBackup'),closing.index('Me.Saved = True'))
         self.assertNotIn('DisplayAlerts',closing)
