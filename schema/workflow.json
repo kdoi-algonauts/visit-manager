@@ -1,5 +1,6 @@
 {
   "resident": {"alive":"通常","end_of_life":"看取り","hospitalized":"入院中","discharged":"退所済み","deceased":"死亡"},
   "visit": {"booked":"予約済み","completed":"実施済み","cancelled":"取消","no_show":"来訪なし"},
-  "reception": {"VisitDateCell":"B15","SlotCell":"B16","StartCell":"B17","EndCell":"B18","RelationCell":"B20","VisitorsCell":"B21","BookingCell":"B9","ChangeIdCell":"X4"}
+  "reception": {"VisitDateCell":"B15","SlotCell":"B16","StartCell":"B17","EndCell":"B18","RelationCell":"B20","VisitorsCell":"B21","BookingCell":"B9","ChangeIdCell":"X4"},
+  "limits": {"resident_master":500,"visit_schedule":200,"visit_policy":13,"visit_reservations":3000}
 }

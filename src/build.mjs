@@ -67,10 +67,11 @@ cell(people,'A5','カタカナは全角で入力（例：ヤマダ タロウ）�
 cell(policy,'A5','上限は日数・最終日の早い方。空欄は制約なし、日数0は本日のみ。');
 for(let i=0;i<pol.length;i++)if(pol[i][0]==='booking_end_date')policy.getRange('B'+(8+i)).setNumberFormat('yyyy-mm-dd');
 cell(visits,'A5','予約の登録・変更・キャンセルは「受付」、来訪実績の記録は「本日の予定」で行います。');
-people.getRange('E8:E507').dataValidation={rule:{type:'list',values:['従来','ユニット']}};
+const affiliations=String(demoPolicy.affiliations??'従来|ユニット').split('|');
+people.getRange('E8:E507').dataValidation={rule:{type:'list',values:affiliations}};
 people.getRange('F8:F507').dataValidation={rule:{type:'list',values:['通常','看取り','入院中','退所済み','死亡']}};
 schedule.getRange('C8:C207').dataValidation={rule:{type:'list',values:['MON','TUE','WED','THU','FRI','SAT','SUN']}};
-schedule.getRange('F8:F207').dataValidation={rule:{type:'list',values:['ALL','従来','ユニット']}};
+schedule.getRange('F8:F207').dataValidation={rule:{type:'list',values:['ALL',...affiliations]}};
 schedule.getRange('G8:G207').dataValidation={rule:{type:'list',values:['open','slot','closed']}};
 schedule.getRange('B8:B207').setNumberFormat('yyyy-mm-dd');schedule.getRange('D8:E207').setNumberFormat('[h]:mm');
 visits.getRange('D8:D3007').setNumberFormat('yyyy-mm-dd');visits.getRange('E8:F3007').setNumberFormat('[h]:mm');

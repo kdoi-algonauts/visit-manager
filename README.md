@@ -32,12 +32,13 @@
 |---|---|---|
 | `relationship_options` | 配偶者&#124;子&#124;孫&#124;兄弟姉妹&#124;親族&#124;友人&#124;その他 | 半角の縦線で区切り、表示順に指定 |
 | `max_visitors` | 3 | 看取りを含む1組あたりの人数上限 |
+| `affiliations` | 従来&#124;ユニット | 所属の候補。入居者管理・日時管理の選択肢と検証に使う（任意。ない場合は従来・ユニット） |
 
 例えば `家族|友人|その他` と指定すると、その順で3項目が並びます。空の項目、重複、項目の前後の空白は使えません。既存の履歴はそのまま残ります。予約を変更する際は現在の設定に合う続柄・人数を選び直してください。
 
 ## 手動で配置する場合の注意
 
-アプリと同じフォルダの `db/` に4つのCSVを置きます。試用時は空の専用フォルダに `sample_data/` を `db/` としてコピーします。CSVの列名と列順は [現行の定義](schema/schema.json) に合わせてください。制約設定は [visit_policy.csv](sample_data/visit_policy.csv) と同じ7キーが必要です。旧形式の自動変換は行いません。
+アプリと同じフォルダの `db/` に4つのCSVを置きます。試用時は空の専用フォルダに `sample_data/` を `db/` としてコピーします。CSVの列名と列順は [現行の定義](schema/schema.json) に合わせてください。制約設定は [visit_policy.csv](sample_data/visit_policy.csv) の7キーが必要です（`affiliations` は任意）。旧形式の自動変換は行いません。
 
 - 起動後は本日の予定で組数・予定人数・来訪済・未到着・要確認・来訪なしを確認できます。前日以前の未確定は別集計です。
 - 「受付へ」から氏名を検索します。予約日時の候補には続柄と人数も表示します。「予約を変更」で元の内容を引き継ぎ、日時や人数を修正できます。「変更を確定」を押すまでは元予約が残ります。「変更をやめる」で検索結果に戻ります。
@@ -48,7 +49,7 @@
 - 月間カレンダーは未を優先し、済を日別件数にまとめます。済の詳細は全件一覧に残ります。Excelでは予約セルを選ぶと5行目にも続柄・人数が表示されます。
 - 月間カレンダーの「今月」は当月1日から末日、「今日に戻る」は今日から1か月間を表示します。
 - 受付組数は従来どおり `visit_schedule.csv` の各 `slot` の `capacity` で管理します。サンプルは全枠1組です。
-- `schema/workflow.json` は状態コード・表示名と主要な受付セルの共通定義です。変更したら `python3 src/schema_sync.py` を実行し、画面数式と入力制約も確認してください。
+- `schema/workflow.json` は状態コード・表示名、主要な受付セル、各DBの行数上限（`limits`）の共通定義です。変更したら `python3 src/schema_sync.py` を実行し、画面数式と入力制約も確認してください。行数上限はVBAとCalcアダプターに反映され、`src/build.mjs` と `src/formulas.json` の範囲が一致しない場合は `--check` が失敗します。`src/build-windows.ps1` と `src/build_libreoffice.py` の範囲は手で合わせてください。
 
 ## 基本方針
 - 利用者はExcelまたはLibreOffice Calcの入口画面を開く。Pythonを別途インストールする必要はない設計。
@@ -69,7 +70,7 @@ UTF-8 BOM CSV。db/は運用データ、sample_data/は開発テスト用。
 - visit_schedule.csv: id,date,day_of_week,start_time,end_time,affiliation,rule_type,capacity,description。日付と曜日は排他、どちらも空欄なら毎日。open=営業時間、slot=基本予約枠、closed=除外。open/closedの所属はALL可、slotは所属ごと。枠ごとの開始・終了により15/30/60分等を設定。定員はslotのみ、予約組数。
 - visit_policy.csv: key,value,description。min_gap_days=3、gap_mode=clear_days、max_future_bookings=1、booking_horizon_days=90、booking_end_dateは空欄。日数と固定最終日を併用すると早い方が予約期限です。clear_daysは丸3日空ける（15日実施なら19日以降）、date_differenceは日付差3日（18日以降）。
 - visit_reservations.csv: 予約ID、入居者ID、氏名（予約時の参考情報）、面会日、開始・終了、予約時所属、続柄、人数、status（booked/completed/cancelled/no_show）、changed_from_id、confirmed_at。取消も履歴に残す。
-- 所属は仮に「従来」「ユニット」としている。変更する場合はアダプターの検証値・選択肢も変更する。
+- 所属は制約設定の `affiliations`（半角 | 区切り、`ALL` は使用不可）で設定する。キーがない場合は「従来」「ユニット」。予約CSVの予約時所属は履歴として保持し、所属名を変えた後も読み込める。
 
 ## 判定
 1. 対象者を氏名部分一致で検索、候補から氏名行選択。入院・退所・死亡は不可。
