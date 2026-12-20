@@ -57,7 +57,11 @@ try {
             }
         }
     }
-    $people.Range('H8:I507').FillDown()
+    # Excel supplies ranks, exact match and the packed picker from the VBA index.
+    # Clear template formulas as well as those supplied by formulas.json.
+    $people.Range('H8:I507').ClearContents()
+    $guide.Range('M17:M516,V4,V40:V539').ClearContents()
+    $guide.Range('M17:M516').NumberFormat = '@'
     $schedule.Range('J8:K207').FillDown()
     $schedule.Range('O8:Q207').FillDown()
     $homeSheet.Range('AA8:AF1447').FillDown()
@@ -195,6 +199,18 @@ try {
     Add-Button $guide "D24:F24" "" "ChooseSecond"
     Add-Button $guide "A25:C25" "" "ChooseThird"
     Add-Button $guide "D25:F25" "" "ChooseFourth"
+    # Transient guidance over the existing formula, with no worksheet writes on button clicks.
+    $hint = $guide.Shapes.AddTextbox(1,0,0,100,28)
+    $hint.Name = 'DraftHint'
+    $hint.Placement = 3
+    $hint.Line.Visible = 0
+    $hint.Fill.Solid()
+    $hint.Fill.ForeColor.RGB = 16777215
+    $hint.TextFrame.HorizontalAlignment = -4108
+    $hint.TextFrame.VerticalAlignment = -4108
+    $hint.TextFrame.Characters().Text = '選択してください'
+    $hint.TextFrame.Characters().Font.Size = 10
+    $hint.Visible = 0
     $guide.Rows("24:25").Hidden = $true
     $guide.Range("X4").ClearContents()
     $guide.Range("X:X").EntireColumn.Hidden = $true
