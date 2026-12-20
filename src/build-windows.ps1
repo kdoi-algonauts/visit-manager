@@ -5,17 +5,38 @@ $template = Join-Path (Join-Path $root 'dist') '面会管理_template.xlsx'
 $output = Join-Path $root '面会管理.xlsm'
 if ((Test-Path $output) -and -not $Force) { throw 'Output exists. Use -Force only to replace the application workbook.' }
 $excel = $null; $book = $null
+$stage = 'Excel起動'
+
+# Pass ordinary strings through COM. Excel applies the legacy CSE formulas
+# natively during LoadAll, before any reservation can be evaluated.
+function Set-CapacitySources($sheet, [string]$file) {
+    $arrays = Get-Content -Raw -Encoding UTF8 -LiteralPath $file | ConvertFrom-Json
+    foreach ($letter in 'L','M','N','O','P','Q','R','S') {
+        $column = 'A' + $letter
+        $span = $column + '8:' + $column + '1448'
+        $formula = [string]$arrays.$span
+        if (!$formula.StartsWith('=FREQUENCY(') -or $formula.Length -gt 255) {
+            throw "定員計算の配列数式が不正です ($span)"
+        }
+        # No leading '=': do not let Excel interpret it as a scalar formula.
+        $sheet.Range($column + '5').Value2 = $formula.Substring(1)
+    }
+}
+
 try {
     $excel = New-Object -ComObject Excel.Application
     $excel.Visible = $false; $excel.DisplayAlerts = $false; $excel.AutomationSecurity = 3
     $excel.ScreenUpdating = $false; $excel.EnableEvents = $false
+    $stage = 'テンプレート読込'
     $book = $excel.Workbooks.Open($template)
+    $stage = 'VBA組込'
     try { $project = $book.VBProject } catch { $project = $null }
     if ($null -eq $project) { throw "ExcelでVBAの作成が許可されていません。管理者に「VBA プロジェクト オブジェクト モデルへのアクセスを信頼する」の設定を依頼し、作成後は元に戻してください。" }
     $module = $project.VBComponents.Add(1)
     $module.Name = 'Database'
     $module.CodeModule.AddFromString([IO.File]::ReadAllText((Join-Path $PSScriptRoot 'vba\Database.bas'), [Text.Encoding]::UTF8))
     $project.VBComponents.Item($book.CodeName).CodeModule.AddFromString("Private Sub Workbook_Open()`r`n    ShowGuide`r`n    LoadAll`r`n    ShowGuide`r`nEnd Sub`r`nPrivate Sub Workbook_BeforeClose(Cancel As Boolean)`r`n    BackupNow`r`n    CancelScheduledBackup`r`nEnd Sub`r`nPrivate Sub Workbook_SheetSelectionChange(ByVal Sh As Object, ByVal Target As Range)`r`n    If Sh.Name = `"月間カレンダー`" Then CalendarSelection Target`r`nEnd Sub`r`nPrivate Sub Workbook_SheetActivate(ByVal Sh As Object)`r`n    SyncVisitClock`r`n    If Sh.Name = `"月間カレンダー`" Then RefreshCalendarNotes`r`n    If Sh.Name = `"本日の予定`" Then TodayActivated`r`nEnd Sub`r`nPrivate Sub Workbook_SheetBeforeDoubleClick(ByVal Sh As Object, ByVal Target As Range, Cancel As Boolean)`r`n    If Sh.Name = `"本日の予定`" And Target.CountLarge = 1 And Target.Row >= 8 And (Target.Column = 10 Or Target.Column = 11) Then`r`n        Cancel = True`r`n        TodayChoose Target.Row, Target.Column`r`n    End If`r`nEnd Sub`r`nPrivate Sub Workbook_SheetChange(ByVal Sh As Object, ByVal Target As Range)`r`n    If Sh.Name = `"受付`" Then`r`n        If Not Intersect(Target, Sh.Range(`"B4:F23`")) Is Nothing Then HomeChanged Target`r`n    ElseIf Sh.Name = `"月間カレンダー`" Then`r`n        If Not Intersect(Target, Sh.Range(`"B3`")) Is Nothing Then CalendarChanged`r`n    End If`r`nEnd Sub")
+    $stage = 'シート準備'
     $homeSheet = $book.Worksheets.Item('氏名検索')
     $people = $book.Worksheets.Item('入居者管理')
     $schedule = $book.Worksheets.Item('日時管理')
@@ -30,8 +51,9 @@ try {
     # Keep the final decision live. Large lists share the clock maintained by the VBA events.
     $dayRef = "'氏名検索'!" + '$AZ$1'
     $timeRef = "'氏名検索'!" + '$AZ$2'
-    $homeSheet.Range('AZ1').Value2 = [datetime]::Today.ToOADate()
-    $homeSheet.Range('AZ2').Value2 = [datetime]::Now.ToOADate()
+    # UpdateClock initializes both values on open.
+    $homeSheet.Range('AZ1:AZ2').ClearContents()
+    $stage = 'セル数式読込'
     $formulas = Get-Content -Raw -Encoding UTF8 (Join-Path $PSScriptRoot 'formulas.json') | ConvertFrom-Json
     foreach($sheetEntry in $formulas.PSObject.Properties) {
         $target = $book.Worksheets.Item($sheetEntry.Name)
@@ -50,13 +72,21 @@ try {
                     if ($sheetEntry.Name -ne '氏名検索' -or $entry.Name -ne 'B11') {
                         $formula = $formula.Replace('NOW()', $timeRef)
                     }
-                    $arr[$k,0] = $formula
+                    $arr[$k,0] = [string]$formula
                 }
-                $target.Range($entries[$i].Name+':'+$entries[$j-1].Name).Formula = $arr
+                $span = $entries[$i].Name + ':' + $entries[$j-1].Name
+                $stage = "セル数式 $($sheetEntry.Name) $span"
+                $range = $target.Range($span)
+                if ($length -eq 1) {
+                    $range.Formula = [string]$arr[0,0]
+                } else {
+                    $range.Formula = $arr
+                }
                 $i=$j
             }
         }
     }
+    $stage = '検索・集計列の準備'
     # Excel supplies ranks, exact match and the packed picker from the VBA index.
     # Clear template formulas as well as those supplied by formulas.json.
     $people.Range('H8:I507').ClearContents()
@@ -68,10 +98,9 @@ try {
     $reservations.Range('M8:U3007').FillDown()
     $reservations.Range('V8:V3007').FillDown()
     $homeSheet.Range('AK8:AK1447').FillDown()
-    $arrays = Get-Content -Raw -Encoding UTF8 (Join-Path $PSScriptRoot 'capacity_arrays.json') | ConvertFrom-Json
-    foreach ($block in $arrays.PSObject.Properties) {
-        $homeSheet.Range($block.Name).FormulaArray = $block.Value
-    }
+    $stage = '定員計算の準備'
+    Set-CapacitySources $homeSheet (Join-Path $PSScriptRoot 'capacity_arrays.json')
+    $stage = '集計列の展開と入力欄初期化'
     $homeSheet.Range('AT8:AT1447').FillDown()
     $month.Range('A8:J3007').FillDown()
     $people.Range('A8:G507').ClearContents()
@@ -82,6 +111,7 @@ try {
     $homeSheet.Range('L4:N4,L5:N5,O4,P5:R5').ClearContents()
     $guide.Range('B4:F4,B9:F9,B16:F18,B20:F21').ClearContents()
     $guide.Range('B15:F15').ClearContents()
+    $stage = '受付レイアウト'
     # Finalize geometry before adding any controls (including the toolbar).
     $guide.Range('A1:F228').RowHeight = 32
     $guide.Range('A:A').ColumnWidth = 26
@@ -90,6 +120,7 @@ try {
     $guide.Range('A29:F228').WrapText = $true
     $guide.Range('A3:F3,E6:F6').ClearContents()
     function Add-Button($sheet, $address, $caption, $action, $name = $action) {
+        $script:stage = "ボタン $name ($address)"
         $range = $sheet.Range($address)
         $gap = if ($sheet.Name -eq '受付') { 2 } else { 1 }
         $btn = $sheet.Buttons().Add($range.Left + $gap, $range.Top + $gap, $range.Width - 2*$gap, $range.Height - 2*$gap)
@@ -138,6 +169,7 @@ try {
             Add-Button $guide $addr '' 'ChooseReception' ('choice_'+$item[0]+'_'+$i)
         }
     }
+    $stage = '本日の予定'
     $today.Range("A2").Value2 = "本日の予定・過去未確定"
     $today.Range("A5").Value2 = "未・済をダブルクリック。行を選んで上のボタンでも操作できます。"
     $headers = @("予約ID","日付","開始","終了","氏名","所属","続柄","人数","状態","未","済")
@@ -156,6 +188,7 @@ try {
     Add-Button $today "G3:I3" "来訪なし" "TodayNoShow"
     Add-Button $guide "A1:B1" "本日の予定" "ShowToday"
     $guide.Range("C1:D1").Merge()
+    $stage = '日付・入力規則の設定'
     $guide.Range("C1").Formula = '=IF(''氏名検索''!$B$3<>"READY","DB未読込・登録不可",IF(COUNTIFS(''予約管理''!$D$8:$D$3007,"<"&''氏名検索''!$AZ$1,''予約管理''!$J$8:$J$3007,"予約済み")>0,"過去未確定あり",""))'
     $people.Range('H:I').EntireColumn.Hidden = $true
     $guide.Range('G:AA').EntireColumn.Hidden = $true
@@ -206,18 +239,7 @@ try {
     Add-Button $guide "D24:F24" "" "ChooseSecond"
     Add-Button $guide "A25:C25" "" "ChooseThird"
     Add-Button $guide "D25:F25" "" "ChooseFourth"
-    # Transient guidance over the existing formula, with no worksheet writes on button clicks.
-    $hint = $guide.Shapes.AddTextbox(1,0,0,100,28)
-    $hint.Name = 'DraftHint'
-    $hint.Placement = 3
-    $hint.Line.Visible = 0
-    $hint.Fill.Solid()
-    $hint.Fill.ForeColor.RGB = 16777215
-    $hint.TextFrame.HorizontalAlignment = -4108
-    $hint.TextFrame.VerticalAlignment = -4108
-    $hint.TextFrame.Characters().Text = '選択してください'
-    $hint.TextFrame.Characters().Font.Size = 10
-    $hint.Visible = 0
+    $stage = 'シート保護'
     $guide.Rows("24:25").Hidden = $true
     $guide.Range("X4").ClearContents()
     $guide.Range("X:X").EntireColumn.Hidden = $true
@@ -227,11 +249,25 @@ try {
     $guide.Activate()
     $homeSheet.Visible = 0
     $excel.ActiveWindow.Zoom = 100
+    $stage = '再計算'
     $excel.Calculation = -4105; $excel.CalculateFull(); $excel.EnableEvents = $true
-    $book.SaveAs($output,52); $book.Close($false); $book = $null
+    $stage = 'Excelファイル保存'
+    $book.SaveAs($output,52)
+    $book.Close($false)
+    $book = $null
     Write-Host "Built: $output"
+} catch {
+    $line = $_.InvocationInfo.ScriptLineNumber
+    $message = $_.Exception.Message
+    throw "Excel作成失敗（$stage、build-windows.ps1 $line 行） $message"
 } finally {
-    if ($null -ne $book) {$book.Close($false)}
-    if ($null -ne $excel) {$excel.Quit(); [void][Runtime.InteropServices.Marshal]::ReleaseComObject($excel)}
+    # Cleanup must not mask the error reported by the build.
+    if ($null -ne $book) {try { $book.Close($false) } catch { Write-Warning $_.Exception.Message }}
+    if ($null -ne $excel) {
+        try { $excel.Quit() } catch { Write-Warning $_.Exception.Message }
+        if ([Runtime.InteropServices.Marshal]::IsComObject($excel)) {
+            [void][Runtime.InteropServices.Marshal]::ReleaseComObject($excel)
+        }
+    }
     [GC]::Collect(); [GC]::WaitForPendingFinalizers()
 }

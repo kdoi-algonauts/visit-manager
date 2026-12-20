@@ -151,6 +151,13 @@ End Function
         throw 'Expected live commit time and cached slot time'
     }
     if ($engine.Range('AZ1').Value2 -ne [datetime]::Today.ToOADate()) { throw 'Wrong clock day' }
+    foreach ($letter in 'L','M','N','O','P','Q','R','S') {
+        $anchor = $engine.Range('A'+$letter+'8')
+        if (!$anchor.HasArray -or $anchor.CurrentArray.Rows.Count -ne 1441) {
+            throw "Missing capacity array in A$letter after Workbook_Open"
+        }
+    }
+    if ($guide.Shapes.Item('DraftHint').Visible) { throw 'Unexpected initial guidance overlay' }
     $flag = $book.Worksheets.Item('制約設定').Range('A8:A20').Find('end_of_life_ignore_capacity').Offset(0,1)
     if ($flag.Value2 -isnot [string] -or $flag.Value2 -cne 'false') { throw 'Capacity setting was coerced' }
     if ($book.Worksheets.Item('入居者管理').Range('G8').Value2 -cne '001') { throw 'Room lost leading zeros' }
